@@ -47,6 +47,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Unaware-Kerbin/late
+          ref: v0.1.22
           path: _late
           persist-credentials: false
       - name: Install Rust
@@ -112,10 +113,9 @@ jobs:
           body: |
             Portable GUI + Streamable HTTP `/mcp` (loopback only). Each archive includes Node 22 and packed `late-infer`.
 
-            ### v0.1.7
-            - **Compile phase compare:** finished compiles use `ready` (not `done`) so packed `tsc` installer builds succeed.
-            - **Weekly npm Dependabot:** grouped minor/patch and security PRs for GHSA lockfile alerts.
-            - Also since v0.1.6: Fits my GPU idle-VRAM filter, download/compile pipeline states, research metrics panel, Intel Arc OpenVINO skip-MLC defaults.
+            ### v0.1.8
+            - Bundles the Late v0.1.22 inference engine with Gemma 4 split and Qwen single-model OpenVINO support.
+            - Late inference was hardware-tested on Intel GPUs only. NVIDIA and AMD remain untested.
 
             ### Install
             - **Linux / macOS:** extract, then `./bin/agent-orchestrator-gui`

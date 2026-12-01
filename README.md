@@ -275,7 +275,7 @@ Local inference is **local-first**: engines bind loopback only (127.0.0.1 — ne
 
 ### late-infer (OpenVINO / Candle)
 
-- Built from the sibling Late crate (LATE_INFER_CRATE / LATE_CHECKOUT / Local_AI_Terminal_Emulator) into bin/ and runtime/bin. MCP-only processes do not build or spawn it.
+- Release v0.1.8 packages the inference engine from Late v0.1.22. For source builds, the engine is built from the sibling Late crate (LATE_INFER_CRATE / LATE_CHECKOUT / Local_AI_Terminal_Emulator) into bin/ and runtime/bin. MCP-only processes do not build or spawn it.
 - On Intel, `late-infer --compile-only --model HubId` prepares OpenVINO artifacts for Start. Qwen uses one model XML/BIN pair. Gemma 4 uses split language, text embedding, per-layer text embedding, and vision embedding XML/BIN pairs for text chat.
 - The Late inference engine has been tested on Intel GPUs only. Gemma 4 E2B Instruct and Qwen3 4B Instruct were verified on an Intel Arc Pro B70 through Orchestrator MCP. NVIDIA/CUDA and AMD/ROCm have not been hardware-tested for Late inference. AMD GPU serving is not implemented in `late-infer`.
 - The Hub catalog lists Hugging Face safetensors snapshots and uses `ovExportOk` and `loadable` to surface compatibility before downloading. GGUF downloads use the llama.cpp store.
