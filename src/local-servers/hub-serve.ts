@@ -4,8 +4,8 @@
  *
  * Intel / OpenVINO CausalLM: Optimum `text-generation-with-past` architectures
  * from the installed stack `~/.local/share/late/intel-ov` (see
- * optimum.exporters.openvino.model_configs). gemma4 is image-text-to-text only —
- * export for text-generation-with-past fails. CUDA blobs and CPU are not that card.
+ * optimum.exporters.openvino.model_configs). Late also serves split Gemma 4
+ * exports through VLMPipeline for text chat.
  *
  * NVIDIA: Candle (qwen2 / gemma4) plus the MLC compile path.
  * AMD: HIP serve is not wired — fail closed, do not list as Startable.
@@ -220,6 +220,10 @@ export function openvinoCanExportCausalLm(modelType: string): boolean {
   return OPENVINO_CAUSAL_MODEL_TYPES.has(t);
 }
 
+export function openvinoCanServeHubModel(modelType: string): boolean {
+  return normalizeHubModelType(modelType) === "gemma4" || openvinoCanExportCausalLm(modelType);
+}
+
 export function hubServeDecision(
   vendor: HubServeVendor | undefined,
   probe: HubServeProbe,
@@ -274,10 +278,10 @@ export function hubServeDecision(
         reason: "Unknown architecture — Optimum OpenVINO CausalLM will not export it on the Intel GPU on your computer.",
       };
     }
-    if (!openvinoCanExportCausalLm(modelType)) {
+    if (!openvinoCanServeHubModel(modelType)) {
       return {
         ok: false,
-        reason: `Optimum OpenVINO cannot export model_type=${modelType} for CausalLM (text-generation-with-past) on the Intel GPU on your computer. A CUDA blob is not that card.`,
+        reason: `Optimum OpenVINO cannot export model_type=${modelType} for Late inference on the Intel GPU on your computer. A CUDA blob is not that card.`,
       };
     }
     return { ok: true, reason: "" };

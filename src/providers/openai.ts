@@ -114,7 +114,7 @@ export async function runOpenAiChat(
   const gemini = config.type === "openai" && isGeminiOpenAiConfig(id, config);
   const model = chatModelFor(id, config, request.model, gemini ? options.liveGeminiIds : undefined);
   const wantsDelta = typeof request.onDelta === "function";
-  // late-infer rejects stream=true (HTTP 400). Still deliver onDelta once from the JSON body.
+  // Use a JSON completion for compatibility with older late-infer builds.
   const stream = wantsDelta && config.type !== "lateinfer";
   const body: Record<string, unknown> = { model, messages };
   if (stream) body.stream = true;

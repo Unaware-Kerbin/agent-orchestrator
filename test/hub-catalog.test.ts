@@ -1026,6 +1026,17 @@ test("GET /api/local-servers/hub-models stays 200 when Hub is down", async () =>
   }
 });
 
+test("Intel catalog offers Gemma 4 with the split OpenVINO text chat path", () => {
+  const row = applyHubLoadability({
+    id: "google/gemma-4-E2B-it",
+    modelType: "gemma4",
+    source: "hub",
+  }, "intel");
+  assert.equal(row.ovExportOk, true);
+  assert.equal(row.loadable, true);
+  assert.equal(row.downloadable, true);
+});
+
 test("applyHubLoadability stamps ovExportOk/loadable for Intel OpenVINO CausalLM", () => {
   const qwen = applyHubLoadability(
     {

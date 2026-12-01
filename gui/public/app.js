@@ -898,9 +898,9 @@ function renderLateInferHubListHtml(query) {
           }
           const ovPill =
             model.ovExportOk === true
-              ? ` <span class="pill ok" title="OpenVINO CausalLM export ok">OV ok</span>`
+              ? ` <span class="pill ok" title="OpenVINO export supported">OV ok</span>`
               : model.ovExportOk === false
-                ? ` <span class="pill bad" title="${escapeHtml(model.serveBlockedReason || "Not OpenVINO CausalLM on this GPU")}">OV no</span>`
+                ? ` <span class="pill bad" title="${escapeHtml(model.serveBlockedReason || "OpenVINO export unavailable on this GPU")}">OV no</span>`
                 : "";
           return `
         <button type="button" role="option" data-hub-id="${escapeHtml(model.id)}" data-lateinfer-pane="store" data-on-computer="${onComputer ? "true" : "false"}" data-loadable="${loadable ? "true" : "false"}" data-gated="${gated ? "true" : "false"}" class="hub-model-option${selected ? " is-selected" : ""}${onComputer ? " is-on-computer" : ""}${demoted ? " is-demoted" : ""}${gated && loadable ? " is-gated-locked" : ""}" aria-selected="${selected ? "true" : "false"}">

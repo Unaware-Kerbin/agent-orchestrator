@@ -11,7 +11,7 @@
  *   GenAI / Level Zero when that stack is on your computer, AMD → HIP when wired.
  *   Do not Start on CPU and call it the idle card, and do not silently use CUDA GPU 0.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -243,7 +243,21 @@ export function slugHubModelId(id: string): string {
 
 export function openvinoIrPresent(modelId: string, compiledRoot?: string): boolean {
   const root = compiledRoot ?? (process.env.LATE_COMPILED_DIR?.trim() || join(lateDataDir(), "compiled"));
-  return existsSync(join(root, slugHubModelId(modelId), "openvino", "openvino_model.xml"));
+  const dir = join(root, slugHubModelId(modelId), "openvino");
+  const hasPair = (stem: string) =>
+    ["xml", "bin"].every((suffix) => {
+      const file = statSync(join(dir, `${stem}.${suffix}`), { throwIfNoEntry: false });
+      return file?.isFile() === true && file.size > 0;
+    });
+  return (
+    hasPair("openvino_model") ||
+    [
+      "openvino_language_model",
+      "openvino_text_embeddings_model",
+      "openvino_text_embeddings_per_layer_model",
+      "openvino_vision_embeddings_model",
+    ].every(hasPair)
+  );
 }
 
 export function weightsMiBForStart(model?: string, vramMaxMiB?: number): number | undefined {

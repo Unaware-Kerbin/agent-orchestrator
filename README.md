@@ -276,8 +276,9 @@ Local inference is **local-first**: engines bind loopback only (127.0.0.1 — ne
 ### late-infer (OpenVINO / Candle)
 
 - Built from the sibling Late crate (LATE_INFER_CRATE / LATE_CHECKOUT / Local_AI_Terminal_Emulator) into bin/ and runtime/bin. MCP-only processes do not build or spawn it.
-- Compile path: late-infer --compile-only --model HubId. On Intel, Start needs OpenVINO IR on disk (.../compiled/slug/openvino/openvino_model.xml). Missing IR means Start refused. NVIDIA uses Candle/MLC when eligible; AMD HIP serve is fail-closed.
-- Hub catalog (hub-catalog.ts + hub-serve.ts) lists safetensors CausalLM snapshots for late-infer (not GGUF — that is the llama.cpp Hub store). Rows are pre-screened with `ovExportOk` / `loadable` from known `model_type` plus a soft-fail cached config.json probe (fallback seeds are always probed). Loadable + ungated sort first (newest among those); missing/denied config and OV-incompatible graphs are demoted — Download uses the same human soft-fail instead of a raw `Error: config.json`. Gemma3/4 visual-only Optimum types are not OpenVINO CausalLM text-generation-with-past. Gemma2 is not the primary default.
+- On Intel, `late-infer --compile-only --model HubId` prepares OpenVINO artifacts for Start. Qwen uses one model XML/BIN pair. Gemma 4 uses split language, text embedding, per-layer text embedding, and vision embedding XML/BIN pairs for text chat.
+- The Late inference engine has been tested on Intel GPUs only. Gemma 4 E2B Instruct and Qwen3 4B Instruct were verified on an Intel Arc Pro B70 through Orchestrator MCP. NVIDIA/CUDA and AMD/ROCm have not been hardware-tested for Late inference. AMD GPU serving is not implemented in `late-infer`.
+- The Hub catalog lists Hugging Face safetensors snapshots and uses `ovExportOk` and `loadable` to surface compatibility before downloading. GGUF downloads use the llama.cpp store.
 - Hub store UI: checkbox to hide gated models or show them locked until license accept + HF read token; clearer gated path before Download.
 - Default Hub id when unset: Qwen/Qwen2.5-0.5B-Instruct (prefers loadable ungated over Gemma2).
 

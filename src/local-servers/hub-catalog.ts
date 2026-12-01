@@ -10,7 +10,7 @@ import { DEFAULT_LATE_INFER_MODEL } from "./loopback.js";
 import {
   hubServeDecision,
   inferHubModelType,
-  openvinoCanExportCausalLm,
+  openvinoCanServeHubModel,
   probeHubConfigJson,
   resetHubConfigProbeCacheForTests,
   type HubConfigProbeStatus,
@@ -720,7 +720,7 @@ export function applyHubLoadability(
 ): HubCatalogModel {
   const modelType = inferHubModelType(model.id, model.modelType) || model.modelType;
   const decision = hubServeDecision(vendor, { id: model.id, modelType }, runtimeOk);
-  const ovExportOk = modelType ? openvinoCanExportCausalLm(modelType) : false;
+  const ovExportOk = modelType ? openvinoCanServeHubModel(modelType) : false;
   const configStatus: HubConfigProbeStatus = model.configStatus ?? "unprobed";
   const configBroken = configStatus === "missing";
   const archOk = decision.ok;

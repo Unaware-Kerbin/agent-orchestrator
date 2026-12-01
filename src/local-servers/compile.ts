@@ -202,10 +202,7 @@ export function listCompiledLateInferRows(
       const status = typeof parsed.status === "string" ? parsed.status.trim().toLowerCase() : "ok";
       if (!id || (status !== "ok" && status !== "")) continue;
       const vendor = liveVendor ?? compiledRowVendor(parsed);
-      const irPresent =
-        parsed.ir === true ||
-        String(parsed.serve ?? "").toLowerCase() === "openvino-genai" ||
-        openvinoIrPresent(id, root);
+      const irPresent = openvinoIrPresent(id, root);
       const convertReason =
         vendor === "intel" && !irPresent
           ? convertHostRamBlockedReason({

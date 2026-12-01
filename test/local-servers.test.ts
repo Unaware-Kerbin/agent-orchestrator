@@ -690,10 +690,40 @@ test("listCompiledLateInferRows marks Intel candle-fallback as not ready for GPU
   assert.equal(rows[0].gpuReady, false);
   mkdirSync(join(blob, "openvino"), { recursive: true });
   writeFileSync(join(blob, "openvino", "openvino_model.xml"), "<net/>");
+  assert.equal(listCompiledLateInferRows({ ...process.env, LATE_COMPILED_DIR: dir }, "intel")[0].gpuReady, false);
+  writeFileSync(join(blob, "openvino", "openvino_model.bin"), Buffer.from([1]));
   const ready = listCompiledLateInferRows({ ...process.env, LATE_COMPILED_DIR: dir }, "intel");
   assert.equal(ready[0].irPresent, true);
   assert.equal(ready[0].gpuReady, true);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("Gemma 4 is GPU-ready only when all split OpenVINO graph pairs exist", () => {
+  const dir = mkdtempSync(join(tmpdir(), "orch-late-gemma-"));
+  try {
+    const id = "google/gemma-4-E2B-it";
+    const blob = join(dir, "google--gemma-4-E2B-it");
+    const ov = join(blob, "openvino");
+    mkdirSync(ov, { recursive: true });
+    writeFileSync(join(blob, "late-compile.json"), JSON.stringify({
+      model_id: id, status: "ok", serve: "openvino-genai", vendor: "intel", ir: true,
+    }));
+    const row = () => listCompiledLateInferRows({ ...process.env, LATE_COMPILED_DIR: dir }, "intel")[0];
+    for (const stem of [
+      "openvino_language_model",
+      "openvino_text_embeddings_model",
+      "openvino_text_embeddings_per_layer_model",
+      "openvino_vision_embeddings_model",
+    ]) {
+      writeFileSync(join(ov, `${stem}.xml`), "<net/>");
+      assert.equal(row().gpuReady, false);
+      writeFileSync(join(ov, `${stem}.bin`), Buffer.from([1]));
+    }
+    assert.equal(row().gpuReady, true);
+    assert.equal(row().irPresent, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("pickLateInferGpuPlanModel prefers IR-ready compiled row over YAML without IR", () => {
