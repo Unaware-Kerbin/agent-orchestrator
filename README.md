@@ -517,6 +517,18 @@ On Windows use the same `node` + `tsx/dist/cli.mjs` form with `C:\…` paths (or
 
 Late: paste the printed `/mcp` URL in Late Settings. Leave Cursor `mcpServers` empty for that workflow.
 
+## Development checks
+
+From the repository root, use Node.js 22.13 or later and install the locked dependencies with `npm ci`. Then run:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+The type check emits no files. The test runner needs a writable temporary directory and permission to bind loopback sockets. The build writes compiled JavaScript and declarations to `dist/`. To keep an existing `dist/` intact, pass a different output directory with `npm run build -- --outDir /path/to/output`.
+
 ## What is not in git
 
 `.env`, `.orchestrator/` (GUI token, secrets, chats, logos, allowlist, model weights, vLLM state), `gui.secret` / `secrets.env` if copied to the repo root, `node_modules/`, `runtime/` (portable bins/libs), local `bin/late-infer*` and `bin/agent-orchestrator*` wrappers, `target/`, and logs. See `.gitignore`.
