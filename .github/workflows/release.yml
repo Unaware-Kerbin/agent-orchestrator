@@ -22,11 +22,11 @@ jobs:
           - os: ubuntu-22.04
             target: linux-x64
             artifact: linux-x64
-          - os: macos-14
+          - os: macos-latest
             target: mac-arm64
             artifact: darwin-arm64
-          # Intel Mac via cross-compile on Apple silicon (macos-13 runners are scarce/deprecated).
-          - os: macos-14
+          # Intel Mac via cross-compile on the Apple silicon runner.
+          - os: macos-latest
             target: mac-x64
             artifact: darwin-x64
             rust_target: x86_64-apple-darwin
@@ -113,7 +113,7 @@ jobs:
           body: |
             Portable GUI + Streamable HTTP `/mcp` (loopback only). Each archive includes Node 22 and packed `late-infer`.
 
-            ### v0.1.8
+            ### v0.1.9
             - Bundles the Late v0.1.22 inference engine with Gemma 4 split and Qwen single-model OpenVINO support.
             - Late inference was hardware-tested on Intel GPUs only. NVIDIA and AMD remain untested.
 
