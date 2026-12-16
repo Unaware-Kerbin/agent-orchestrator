@@ -8,8 +8,8 @@ Writes wait for **Approve**. Keys stay on this computer. Bind is loopback (`127.
 
 1. You start it on this computer (`npm run gui`, or the app from Releases).
 2. You open the local page it prints. That URL is only for this machine.
-3. You type in Chat. **Auto** picks who speaks. Implement/install still waits for **Approve**.
-4. If you want Late (or another client) to use this as the agent, click **Copy MCP URL**. It is `/mcp` on the **same port as the web UI**, not always 8787. The HTML page is not MCP.
+3. To use a model server you already run, open **Model connections** in the sidebar and follow the [setup below](#connect-a-running-model). In Chat, **Auto** picks who speaks. Implement/install still waits for **Approve**.
+4. To use the orchestrator from Late or another MCP client, open **Model connections → Advanced settings and MCP access** and click **Copy MCP URL**. The `/mcp` endpoint uses the same port as the web UI.
 
 That is the whole idea.
 
@@ -98,7 +98,7 @@ npm install
 cp .env.example .env
 ```
 
-Put API keys in `.env` or in the GUI **Backends** page — never in `agents.config.yaml`. `apiKeyEnv` is the **variable name** (`GEMINI_API_KEY`), not the secret.
+Put API keys in `.env` or enter them in **Model connections**. In `agents.config.yaml`, `apiKeyEnv` holds a variable name such as `GEMINI_API_KEY`.
 
 ```bash
 # GUI (loopback, or one private IP — see Late on another computer)
@@ -110,7 +110,7 @@ It uses `late-infer` via `scripts/ensure-late-infer.js` or `npm run infer:build`
 later launches skip that build when the stamp matches this app version; an app version bump rebuilds.
 MCP start (`npm start` / `npm run mcp:http`) does not build or spawn `late-infer`; only the GUI path does.
 
-Open the token URL from stderr (`http://127.0.0.1:<gui-port>?token=…` on loopback, or the private IP you typed). The session token is stored at `.orchestrator/gui.secret` (gitignored). The GUI also serves Streamable HTTP at **`/mcp` on that same port** (no GUI token — Late never sends it). Copy that exact URL from stderr or GUI Settings → **Copy MCP URL** — it is the host and port this process bound, not always 8787. On listen it writes `.orchestrator/mcp.gui.url` (and last-writer `mcp.url`) plus `~/.config/agent-orchestrator/` (or `$XDG_CONFIG_HOME`) so a client like Late can find a non-default port. Dedicated `npm run mcp:http` writes `mcp.http.url` separately so it does not hide the GUI URL.
+Open the token URL from stderr (`http://127.0.0.1:<gui-port>?token=…` on loopback, or the private IP you typed). The session token is stored at `.orchestrator/gui.secret` (gitignored). The GUI also serves Streamable HTTP at **`/mcp` on that same port** (no GUI token — Late never sends it). Copy the URL from stderr or use **Model connections → Advanced settings and MCP access → Copy MCP URL**. On listen it writes `.orchestrator/mcp.gui.url` (and last-writer `mcp.url`) plus `~/.config/agent-orchestrator/` (or `$XDG_CONFIG_HOME`) so a client like Late can find a non-default port. Dedicated `npm run mcp:http` writes `mcp.http.url` separately so it does not hide the GUI URL.
 
 **Late** uses only the printed Streamable HTTP `/mcp` URL (same port as the GUI, or `npm run mcp:http`). Do not put this program in Cursor `mcpServers` for Late — that skips Late Approve and must not receive API keys. `npm start` / [`.cursor/mcp.json`](.cursor/mcp.json) is stdio for **this repo’s Cursor IDE**, not the Late operator path.
 
@@ -161,15 +161,27 @@ Home is a chat thread. The header (new chat, thread switcher, settings) and comp
 
 - **Auto** (default) — control tools for hardware/download/start; debate for plan/fix/review when two or more backends are ready, and whenever two or more local servers (vLLM, Ollama, llama.cpp) are running; otherwise a single agent.
 - **Debate** — round-table: each ready model speaks in turn (one bubble per speaker), then a closer synthesizes.
-- **Single** / pin a backend — that backend only.
+- **Single** runs one model. Select a specific connection with **Choose a model** in the composer.
 
 While a speaker runs, a **thinking** chip shows name, elapsed time, and phase so the UI does not look hung.
+
+## Connect a running model
+
+Use this for B-Line, native vLLM, Ollama, llama.cpp, or another server that accepts OpenAI-compatible chat completions. The orchestrator can connect to a server on this computer or to a URL it can reach on another machine.
+
+1. Open **Model connections** in the sidebar and find **Connect a model**.
+2. Enter a **Connection name** such as `b-line` and the exact **Model ID** served by your model.
+3. Enter the **Server URL** through `/v1`, such as `http://127.0.0.1:8000/v1`. The B-Line / vLLM, Ollama, and llama.cpp presets fill in common local addresses. Use the actual host and port of your instance if they differ.
+4. Paste the server’s **API key** if it requires a bearer token, then click **Save connection**. The key is stored in the gitignored `.orchestrator/secrets.env` file. The YAML records a reference to the key.
+5. Click **Chat with this model** to start a chat with the connection selected. Open **Manage connection** on the model’s card to replace or clear its saved key.
+
+Saving a connection registers the server for chat. Use **Local models** to manage the lifecycle of engines that the orchestrator runs. For a server that serves several models, add one connection per model ID and reuse the server URL.
 
 ## On your computer (short how-tos)
 
 | Do this | How | Picture |
 |---|---|---|
-| Start / Stop local servers | **Settings → Local models**. **Start Ollama** / **Stop**, or **Start llama-server** with an absolute `.gguf` path. Loopback only. Weights are not in the archive. | ![Start Ollama and llama-server](docs/images/local-start-stop.png) |
+| Start / Stop local servers | Open **Local models** in the sidebar or **Settings → Local models** in the chat header. Use **Start Ollama** / **Stop**, or start llama-server with an absolute `.gguf` path. Loopback only. Weights are not in the archive. | ![Start Ollama and llama-server](docs/images/local-start-stop.png) |
 | vLLM | **Start with Docker** only if Docker is on this computer. Hidden when Docker is missing. Ollama / llama.cpp still work. | ![Search the catalog](docs/assets/local-models.webp) |
 | MCP for Late | **Copy MCP URL** → paste `/mcp` into Late. HTML root is not MCP. Empty Late URL = folder. Send is `chat_send`. Extra `start_*` wait for Approve. Do **not** put this in Cursor `mcpServers`. | ![Copy the /mcp URL](docs/assets/http-mcp.webp) |
 | Token-gated `/api` | Open the printed `?token=` URL. GUI `/api/*` needs that session token. `/mcp` does not (Late never sends it). On a private-IP bind, `/mcp` is trusted LAN — firewall to the laptop. | ![GUI on loopback only](docs/assets/security.webp) |
@@ -193,7 +205,7 @@ Grant a folder that already exists on this computer, then **Approve**. This capt
 
 | Page | What it does |
 | --- | --- |
-| Backends | Ready/not-ready, paste keys (masked), Gemini model id, nicknames, custom logos, **Listen host** (loopback or one private IP) + Copy MCP URL |
+| Model connections | Add a running server, start a chat with a saved model, and manage keys, nicknames, and logos. **Advanced settings and MCP access** contains **Listen host**, **Copy MCP URL**, and **Reload environment variables**. |
 | Chat | Opt-in **Show tokens/sec (research)** on the composer (default off; estimate only) |
 | Local models | Detect GPU VRAM, recommend weights that fit, download, start/stop/remove local servers. **Hugging Face token** (gated Gemma/Llama/Mistral): paste a Hub read token; status is configured/not; value is never returned |
 | Allowlist | Directories Cursor may write to |
@@ -202,17 +214,13 @@ Grant a folder that already exists on this computer, then **Approve**. This capt
 | Run workflow | Optional named pipelines |
 | Theme | Appearance for this browser. Stored in localStorage (`orchestrator.gui.theme`), not in git. |
 
-![Ready backends on this computer](docs/assets/backends.webp)
-
-Ready vs not-ready. Keys stay masked. Nicknames and logos are optional. **Reload env** picks up a key added after start.
-
 ![Check for updates on your computer](docs/assets/updates.webp)
 
 **Updates:** **Check for updates** asks GitHub for Late and this app. Then pick **Update Late**, **Update Orchestrator**, or **Update both**. Nothing downloads until you confirm **Download on your computer?** Cloud AI is not required.
 
-Keys live in `.env` and `.orchestrator/secrets.env` (gitignored). On POSIX the orchestrator creates secret/state files as mode `0600` and directories as `0700`, then `chmod`s again after overwrite (Node’s `mode` option only applies when creating a new file). **Windows does not honor Unix permission bits** — Node can only toggle the read-only flag, not user vs group vs others. If other accounts use the machine, restrict the repo folder with NTFS ACLs (your user only). **Reload env** picks up a key added after start.
+Keys live in `.env` and `.orchestrator/secrets.env` (gitignored). On POSIX the orchestrator creates secret/state files as mode `0600` and directories as `0700`, then `chmod`s again after overwrite (Node’s `mode` option only applies when creating a new file). **Windows does not honor Unix permission bits** — Node can only toggle the read-only flag, not user vs group vs others. If other accounts use the machine, restrict the repo folder with NTFS ACLs (your user only). Use **Reload environment variables** after editing `.env` while the GUI is running.
 
-**Cursor** (`cursor-local` and `cursor-cloud`) uses the env name `CURSOR_API_KEY`. Paste it in GUI **Settings → Backends**, or set it in `.orchestrator/secrets.env` / `.env`. Get a key from [Cursor Dashboard → Integrations](https://cursor.com/dashboard/integrations). Never commit the value. If it is missing, chat shows **Cursor not configured** (one line, no stack). Local Cursor uses the MCP process working directory when that path is on the write allowlist — not a hardcoded home path.
+**Cursor** (`cursor-local` and `cursor-cloud`) uses the env name `CURSOR_API_KEY`. In **Model connections**, expand the Cursor connection to paste a key, or set it in `.orchestrator/secrets.env` or `.env`. Get a key from [Cursor Dashboard → Integrations](https://cursor.com/dashboard/integrations). Never commit the value. If it is missing, chat shows **Cursor not configured** (one line, no stack). Local Cursor uses the MCP process working directory when that path is on the write allowlist — not a hardcoded home path.
 
 Nicknames are stored on each backend in `agents.config.yaml` (`nickname: Arc Qwen`). Custom logos are PNG/JPEG/WebP files under `.orchestrator/logos/` (gitignored, 512 KiB max; SVG/HTML rejected by magic bytes). Chat bubbles and Settings use the nickname and logo when set.
 
@@ -347,9 +355,9 @@ llama-server -m /path/to/model.gguf --host 127.0.0.1 --port 8080
 # Windows: llama-server.exe -m C:\path\to\model.gguf --host 127.0.0.1 --port 8080
 ```
 
-Then **Backends → Add llama.cpp backend** with `http://127.0.0.1:8080/v1`. Bind **127.0.0.1 only**.
+Then use **Register backend** in **Local models** for the built-in llama.cpp integration. You can also add it from **Model connections** with `http://127.0.0.1:8080/v1` and the served model ID.
 
-YAML type is `llamacpp`.
+The built-in integration uses YAML type `llamacpp` and connects over loopback.
 
 Ready vLLM, Ollama, and llama.cpp backends all participate in Auto debate when two or more local servers are up. File writes still go through Cursor.
 
@@ -379,7 +387,7 @@ Or bind the GUI (same `/mcp` on the GUI port, default 8787):
 AGENT_ORCHESTRATOR_GUI_HOST=auto npm run gui
 ```
 
-Or type `auto` / leave empty / type `192.168.2.139` in GUI **Settings → Backends → Listen host**, save, and restart. That writes `mcp.listen_host` in `agents.config.yaml`. Env vars override the YAML field.
+Or open **Model connections → Advanced settings and MCP access**. Set **Listen host** to `auto` or a private IP such as `192.168.2.139`, or leave it blank for automatic selection. Save and restart. The GUI writes `mcp.listen_host` in `agents.config.yaml`. Environment variables override the YAML field.
 
 Late on the other computer: paste the printed URL, for example **`http://192.168.2.139:8790/mcp`** (dedicated MCP) or **`http://192.168.2.139:8787/mcp`** (GUI). The HTML page is not MCP.
 
@@ -407,7 +415,7 @@ Stdio (`tsx src/index.ts`) is for this repo’s Cursor IDE only. Late still uses
 
 ### Optional ClearPass / ISE / Active Directory
 
-Off by default (`AGENT_ORCHESTRATOR_MCP_AUTH=local-token`). Passwords and RADIUS secrets go in `.env` or GUI **Backends** secrets (`RADIUS_SECRET`, `LDAP_BIND_PASSWORD`) — never `agents.config.yaml`.
+Off by default (`AGENT_ORCHESTRATOR_MCP_AUTH=local-token`). Set `RADIUS_SECRET` or `LDAP_BIND_PASSWORD` in `.env` or under **Model connections → Advanced settings and MCP access**.
 
 LDAP/RADIUS verify the user, then `/mcp/login` returns a short-lived Bearer for `/mcp`. HTTP Basic username/password on `/mcp` also works when those plugins are on. If an allowlist is set, the AD `memberOf` / RADIUS `Filter-Id` must match or the result is 401.
 
