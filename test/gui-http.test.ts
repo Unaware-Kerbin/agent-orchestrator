@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { originAllowed, mcpOriginAllowed, hostAllowed, startGuiServer } from "../src/gui/http.js";
+import { loadConfig } from "../src/config.js";
+import { OpenAIProvider } from "../src/providers/openai.js";
+import { loadSecretsFile } from "../src/secrets.js";
 
 async function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -285,6 +289,107 @@ test("GET /api/secrets never echoes HF_TOKEN; PUT stores; DELETE clears", async 
     else process.env.HF_TOKEN = prevHf;
     if (prevHub === undefined) delete process.env.HUGGING_FACE_HUB_TOKEN;
     else process.env.HUGGING_FACE_HUB_TOKEN = prevHub;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("adding an OpenAI-compatible backend stores its bearer separately and enables chat", async () => {
+  const port = await freeLoopbackPort();
+  const dir = mkdtempSync(join(tmpdir(), "orch-gui-backend-"));
+  const configPath = join(dir, "agents.config.yaml");
+  writeFileSync(configPath, `# Keep this comment\nbackends:\n  cursor-local: { type: cursor }\nspecialists:\n  builder: { description: Build, backend: cursor-local }\n`);
+  const keyName = "BACKEND_GUI_LOCAL_TEST_API_KEY";
+  const key = "gui-backend-test-key";
+  const nextKey = "gui-backend-replacement-key";
+  const previousEnv = { state: process.env.AGENT_ORCHESTRATOR_STATE_DIR, key: process.env[keyName] };
+  process.env.AGENT_ORCHESTRATOR_STATE_DIR = dir;
+  delete process.env[keyName];
+
+  let completion: { url?: string; authorization?: string; body: unknown } | undefined;
+  const modelServer = createHttpServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += String(chunk);
+    completion = { url: req.url, authorization: req.headers.authorization, body: JSON.parse(body) };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: "Hello from the test model" } }] }));
+  });
+  const orchestrator = {
+    events: new EventEmitter(),
+    configPath,
+    config: loadConfig(configPath),
+    catalog: async () => ({ backends: [], specialists: [], workflows: [] }),
+    reloadConfig(config: ReturnType<typeof loadConfig>) { this.config = config; },
+  };
+  const token = "gui-test-token-for-add-backend";
+  const { server } = startGuiServer({ orchestrator: orchestrator as never, chat: {} as never, token, port });
+
+  try {
+    for (const [listener, listenPort] of [[server, port], [modelServer, 0]] as const) {
+      await new Promise<void>((resolve, reject) => {
+        listener.once("error", reject);
+        listener.listen(listenPort, "127.0.0.1", resolve);
+      });
+    }
+    const serverAddress = server.address();
+    const modelAddress = modelServer.address();
+    assert.ok(serverAddress && typeof serverAddress !== "string");
+    assert.ok(modelAddress && typeof modelAddress !== "string");
+    const guiUrl = `http://127.0.0.1:${serverAddress.port}`;
+    const baseUrl = `http://127.0.0.1:${modelAddress.port}/v1`;
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const form = {
+      id: "gui-local-test", type: "openai", baseUrl, model: "local-chat", apiKey: key,
+      createOnly: true, specialist: { id: "gui-local-test" },
+    };
+    const add = await fetch(`${guiUrl}/api/backends`, { method: "POST", headers, body: JSON.stringify(form) });
+    const response = await add.text();
+    assert.equal(add.status, 200, response);
+    assert.equal(response.includes(key), false);
+    const yaml = readFileSync(configPath, "utf8");
+    assert.match(yaml, /^# Keep this comment/);
+    assert.equal(yaml.includes(key), false);
+    assert.equal(loadSecretsFile()[keyName], key);
+    const config = orchestrator.config.backends[form.id];
+    assert.equal(config?.type, "openai");
+    assert.equal(config.apiKeyEnv, keyName);
+    assert.equal(orchestrator.config.specialists[form.id]?.backend, form.id);
+    assert.equal(completion, undefined);
+
+    const duplicate = await fetch(`${guiUrl}/api/backends`, {
+      method: "POST", headers, body: JSON.stringify({ ...form, apiKey: nextKey }),
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(loadSecretsFile()[keyName], key);
+
+    const rotate = await fetch(`${guiUrl}/api/secrets`, {
+      method: "PUT", headers, body: JSON.stringify({ name: keyName, value: nextKey }),
+    });
+    assert.equal(rotate.status, 200);
+    assert.equal((await rotate.text()).includes(nextKey), false);
+    const provider = new OpenAIProvider(form.id, config);
+    assert.equal(provider.health().ready, true);
+    assert.equal((await provider.run({ prompt: "Hello" })).text, "Hello from the test model");
+    assert.deepEqual(completion, {
+      url: "/v1/chat/completions", authorization: `Bearer ${nextKey}`,
+      body: { model: form.model, messages: [{ role: "user", content: "Hello" }] },
+    });
+
+    const clear = await fetch(`${guiUrl}/api/secrets`, {
+      method: "DELETE", headers, body: JSON.stringify({ name: keyName }),
+    });
+    assert.equal(clear.status, 200);
+    assert.equal(provider.health().ready, false);
+    completion = undefined;
+    assert.equal((await provider.run({ prompt: "Hello" })).status, "error");
+    assert.equal(completion, undefined);
+  } finally {
+    for (const listener of [server, modelServer]) {
+      if (listener.listening) await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
+    if (previousEnv.state === undefined) delete process.env.AGENT_ORCHESTRATOR_STATE_DIR;
+    else process.env.AGENT_ORCHESTRATOR_STATE_DIR = previousEnv.state;
+    if (previousEnv.key === undefined) delete process.env[keyName];
+    else process.env[keyName] = previousEnv.key;
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -22,7 +22,6 @@ import {
   backendNeedsKey,
   envNamesForBackend,
   isGrokBackend,
-  isLocalOpenAiUrl,
   isUnreachableError,
   localUnreachableReason,
   normalizeBaseUrl,
@@ -227,12 +226,11 @@ export class OpenAIProvider implements AgentProvider {
   }
 
   run(request: ProviderRunRequest): Promise<ProviderRunResult> {
-    const localish = isLocalOpenAiUrl(this.config.baseUrl) || this.config.apiKey === "ollama";
     const grok = isGrokBackend(this.id, this.config);
     return runOpenAiChat(this.id, this.config, request, {
       label: grok ? "Grok" : "OpenAI-compatible",
       defaultBaseUrl: grok ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
-      optionalKey: localish,
+      optionalKey: !backendNeedsKey(this.id, this.config),
       liveGeminiIds: this.geminiList?.ids,
     });
   }
@@ -254,8 +252,7 @@ export class OpenAIProvider implements AgentProvider {
       model: sentModel,
       modelChoices: gemini ? geminiModelChoices(liveIds) : undefined,
     };
-    const localish = isLocalOpenAiUrl(this.config.baseUrl) || this.config.apiKey === "ollama";
-    if (localish) {
+    if (!extra.needsKey) {
       return readyHealth(this.id, "openai", this.capabilities, {
         ...extra,
         needsKey: false,

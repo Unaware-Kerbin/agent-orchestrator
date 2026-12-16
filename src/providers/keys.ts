@@ -78,6 +78,7 @@ export function envNamesForBackend(id: string, config: BackendConfig): string[] 
     case "llamacpp":
       return [];
     case "openai":
+      if (isLocalOpenAiUrl(config.baseUrl)) return uniqueNames([config.apiKeyEnv]);
       if (isGeminiBackend(id, config)) {
         return uniqueNames([config.apiKeyEnv, ...GEMINI_KEY_ENV_NAMES]);
       }
@@ -87,7 +88,8 @@ export function envNamesForBackend(id: string, config: BackendConfig): string[] 
       if (isOpenRouterBackend(id, config)) {
         return uniqueNames([config.apiKeyEnv, "OPENROUTER_API_KEY", "OPENAI_API_KEY"]);
       }
-      return uniqueNames([config.apiKeyEnv, "OPENAI_API_KEY"]);
+      if (config.apiKeyEnv && isEnvVarName(config.apiKeyEnv)) return [config.apiKeyEnv];
+      return ["OPENAI_API_KEY"];
     case "http":
       return [];
   }
@@ -101,7 +103,7 @@ export function backendNeedsKey(id: string, config: BackendConfig): boolean {
   if (config.type === "lateinfer" || config.type === "ollama" || config.type === "llamacpp") return false;
   if (config.type === "openai") {
     if (config.apiKey === "ollama") return false;
-    if (isLocalOpenAiUrl(config.baseUrl)) return false;
+    if (isLocalOpenAiUrl(config.baseUrl)) return isEnvVarName(config.apiKeyEnv);
     return true;
   }
   return false;

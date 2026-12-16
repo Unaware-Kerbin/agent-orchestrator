@@ -1605,13 +1605,16 @@ function pageId() {
 }
 
 function settingsPages() {
-  return ["overview", "specialists", "backends", "runs", "dispatch", "local-models", "allowlist", "updates", "config"];
+  return ["overview", "specialists", "runs", "dispatch", "allowlist", "updates", "config"];
 }
 
 function setActiveNav() {
   const current = pageId();
   for (const link of document.querySelectorAll("#nav a")) {
-    link.classList.toggle("active", link.dataset.page === current);
+    const active = link.dataset.page === current;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   }
   const details = $("settings-nav");
   if (details) details.open = settingsPages().includes(current);
@@ -1711,7 +1714,7 @@ function pinOptions(selected) {
     .join("");
   const backendPin = selected && !["auto", "debate", "single"].includes(selected) ? selected : "";
   return `
-    <option value="" ${!backendPin ? "selected" : ""}>Pin backend</option>
+    <option value="" ${!backendPin ? "selected" : ""}>Choose a model</option>
     <option value="local" ${backendPin === "local" ? "selected" : ""}>Local</option>
     <option value="cloud" ${backendPin === "cloud" ? "selected" : ""}>Cloud</option>
     <option value="gemini" ${backendPin === "gemini" ? "selected" : ""}>Gemini</option>
@@ -1821,10 +1824,12 @@ function renderMessages() {
   if (!list) return;
   const messages = (currentThread?.messages ?? []).filter((m) => m.phase !== "approval");
   if (!messages.length) {
+    const selected = (catalog.backends ?? []).find((backend) => backend.id === currentThread?.pin);
     list.innerHTML = `
       <div class="empty-chat">
-        <h2>Ask the team</h2>
-        <p>Type naturally. Auto debates build/fix/review when Cursor or two backends are ready. Speakers show a thinking chip (name · elapsed · waiting/streaming/debating) until the reply lands. Use Debate for a round-table (one bubble per speaker). Implement/install shows a pending card — Approve before writes or host installs (Unity, apt). Q&A stays unblocked.</p>
+        <h2>${selected ? `Chat with ${escapeHtml(selected.nickname || selected.id)}` : "Start a conversation"}</h2>
+        <p>${selected ? "Send a message to this model." : "Let Auto pick a model, or select one below."}</p>
+        ${selected ? "" : '<a href="#backends">Connect a model</a>'}
       </div>`;
     return;
   }
@@ -1942,7 +1947,7 @@ function ensureChatLayout() {
             <nav class="chat-settings-menu" aria-label="Settings">
               <a href="#chat" data-page="chat">Chat</a>
               <a href="#overview" data-page="overview">Overview</a>
-              <a href="#backends" data-page="backends">Backends</a>
+              <a href="#backends" data-page="backends">Model connections</a>
               <a href="#local-models" data-page="local-models">Local models</a>
               <a href="#allowlist" data-page="allowlist">Allowlist</a>
               <a href="#updates" data-page="updates">Updates</a>
@@ -1963,10 +1968,10 @@ function ensureChatLayout() {
             <button type="button" class="mode-btn" data-mode="debate" aria-pressed="false">Debate</button>
             <button type="button" class="mode-btn" data-mode="single" aria-pressed="false">Single</button>
           </div>
-          <label class="sr-only" for="route-pin">Pin backend</label>
-          <select id="route-pin" name="pin" class="pin" aria-label="Pin backend">${pinOptions("auto")}</select>
+          <label class="sr-only" for="route-pin">Choose a model</label>
+          <select id="route-pin" name="pin" class="pin">${pinOptions("auto")}</select>
           <label class="sr-only" for="composer-input">Message</label>
-          <textarea id="composer-input" name="message" required placeholder="Troubleshoot this PR, draft a plan, ask what fits your GPUs…"></textarea>
+          <textarea id="composer-input" name="message" required placeholder="Type a message…"></textarea>
           <button type="submit" id="composer-send">Send</button>
         </div>
         <div class="composer-extras">
@@ -1975,7 +1980,7 @@ function ensureChatLayout() {
             Show research metrics <span class="muted">(tok/s · latency · VRAM · model)</span>
           </label>
         </div>
-        <p class="hint">Auto | Debate | Single chooses speakers. Implement/install requires Approve before writes or host installs; Q&A and debate text stay unblocked. Drag a folder here to grant it (path must exist on this computer). Repo writes go to Cursor local or Approve apply-patch inside the allowlist.</p>
+        <p class="hint">File changes and installs require approval. Drop a local folder here to grant write access.</p>
         <div id="grant-card" class="grant-card hidden">
           <p class="muted">Grant this folder for writes. It must already exist on this computer (the one running this GUI).</p>
           <label class="field">Folder path
@@ -2170,6 +2175,8 @@ function isLocalBackendType(type) {
 
 function backendGroup(b) {
   if (isLocalBackendType(b?.type)) return "local";
+  if (b?.type === "cursor" && b.runtime === "local") return "local";
+  if (b?.type === "openai" && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?=[:/]|$)/i.test(b.baseUrl ?? "")) return "local";
   return "cloud";
 }
 
@@ -2200,33 +2207,34 @@ function sortBackendsForGroup(list, group) {
   });
 }
 
+function chatWithModelButton(id) {
+  return `<button type="button" class="btn secondary" data-chat-with-model="${escapeHtml(id)}">Chat with this model</button>`;
+}
+
 function renderBackendCard(b, secretSet) {
   const names = b.secretNames ?? [];
   const primary = names[0];
   const keySet = names.some((n) => secretSet.get(n));
   const keyForm = primary && b.needsKey
     ? `<form class="secret-form" data-name="${escapeHtml(primary)}">
-        <label class="field">Set ${escapeHtml(primary)} (stored locally, never shown in full)
-          <input name="value" type="password" autocomplete="off" placeholder="${keySet ? "set — paste to replace" : "paste key"}" />
+        <label class="field">API key
+          <input name="value" type="password" autocomplete="new-password" placeholder="${keySet ? "Paste a replacement key" : "Paste your API key"}" />
         </label>
         <div class="actions"><button type="submit">Save key</button>${keySet ? ` <button type="button" class="btn secondary" data-clear-secret="${escapeHtml(primary)}">Clear</button>` : ""}</div>
         <div class="secret-status"></div>
       </form>`
     : "";
   const geminiModels = b.modelChoices ?? [];
-  const isGemini =
-    b.id === "gemini" ||
-    /generativelanguage\.googleapis\.com/i.test(b.baseUrl ?? "") ||
-    geminiModels.length > 0;
+  const isGemini = b.id === "gemini" || /generativelanguage\.googleapis\.com/i.test(b.baseUrl ?? "") ||
+    (b.type === "openai" && geminiModels.length > 0);
   const localCompat = b.type === "lateinfer";
   const localModelsList = b.modelChoices ?? [];
   const modelForm = isGemini
     ? `<form class="backend-model-form" data-backend="${escapeHtml(b.id)}">
-        <label class="field">Model (one id, not a list)
+        <label class="field">Model ID
           <input name="model" list="gemini-models-${escapeHtml(b.id)}" value="${escapeHtml(b.model ?? "gemini-3.6-flash")}" required placeholder="gemini-3.6-flash" autocomplete="off" />
         </label>
         <datalist id="gemini-models-${escapeHtml(b.id)}">${geminiModels.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("")}</datalist>
-        <p class="muted">Google OpenAI-compat expects a bare id such as gemini-3.6-flash (not models/…, not 1.5/2.0). Datalist is live ListModels when the key works, else the 2026 catalog.</p>
         <div class="actions"><button type="submit">Save model</button></div>
       </form>`
     : localCompat
@@ -2235,7 +2243,6 @@ function renderBackendCard(b, secretSet) {
           <input name="model" list="local-models-${escapeHtml(b.id)}" value="${escapeHtml(b.model ?? "")}" required placeholder="Qwen/Qwen2.5-0.5B-Instruct" autocomplete="off" />
         </label>
         <datalist id="local-models-${escapeHtml(b.id)}">${localModelsList.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("")}</datalist>
-        <p class="muted">Hugging Face Instruct id served by late-infer on 127.0.0.1:8010.</p>
         <div class="actions"><button type="submit">Save model</button></div>
       </form>`
       : "";
@@ -2251,24 +2258,30 @@ function renderBackendCard(b, secretSet) {
         </label>
         ${b.hasLogo ? `<button type="button" class="btn secondary" data-logo-remove="${escapeHtml(b.id)}">Remove logo</button>` : ""}
       </div>`;
+  const state = b.ready ? (b.type === "openai" ? "Configured" : "Ready") : b.needsKey && !keySet ? "Key required" : "Unavailable";
   return `
-  <article class="card">
+  <article class="card connection-card">
     <div class="row backend-head">
       ${avatarMarkup(b.id, b.hasLogo)}
       <div class="backend-title">
         <h3 class="${b.nickname ? "" : "mono"}">${escapeHtml(b.nickname || b.id)}</h3>
         ${b.nickname ? `<p class="muted mono" style="margin:0">${escapeHtml(b.id)}</p>` : ""}
       </div>
-      ${pill(b.ready, b.reason)}
-      ${writePill(b.writesLocalFiles)}
+      <span class="pill ${b.ready ? "ok" : "warn"}">${state}</span>
     </div>
-    <p class="muted">${escapeHtml(b.type)}${b.runtime ? ` · ${escapeHtml(b.runtime)}` : ""}${b.model ? ` · ${escapeHtml(b.model)}` : ""}</p>
-    ${b.baseUrl ? `<p class="mono muted">${escapeHtml(b.baseUrl)}</p>` : ""}
-    <p>${escapeHtml(b.reason ?? (b.ready ? "API key present (masked; never displayed)." : ""))}</p>
-    <p class="muted">capabilities: ${escapeHtml((b.capabilities ?? []).join(", "))}</p>
-    ${modelForm}
-    ${identityForm}
-    ${keyForm}
+    <p class="connection-model">${escapeHtml(b.model || b.type)}${b.runtime ? ` · ${escapeHtml(b.runtime)}` : ""}</p>
+    ${b.baseUrl ? `<p class="connection-endpoint mono muted">${escapeHtml(b.baseUrl)}</p>` : ""}
+    ${b.ready && b.type === "openai" && !isLegacyLocalEngineBackend(b) ? `<div class="actions">${chatWithModelButton(b.id)}</div>` : ""}
+    ${!b.ready && b.reason ? `<p class="connection-reason muted">${escapeHtml(b.reason)}</p>` : ""}
+    <details class="connection-details" data-connection-details="${escapeHtml(b.id)}">
+      <summary>${b.needsKey && !keySet ? "Set API key and manage" : "Manage connection"}</summary>
+      <div class="connection-settings">
+        ${keyForm}
+        ${modelForm}
+        ${identityForm}
+        <p class="muted">${b.writesLocalFiles ? "Can write local files" : "Text only"}</p>
+      </div>
+    </details>
   </article>`;
 }
 
@@ -2593,7 +2606,6 @@ function renderLlamaCppSectionHtml() {
 }
 
 async function renderBackends() {
-  $("main").classList.remove("chat-main");
   let secrets = [];
   try {
     const data = await api("/api/secrets");
@@ -2601,32 +2613,72 @@ async function renderBackends() {
   } catch {
     secrets = [];
   }
+  if (pageId() !== "backends") return;
+  $("main").classList.remove("chat-main");
   const secretSet = new Map(secrets.map((s) => [s.name, s.set]));
   const all = catalog.backends ?? [];
   const localList = sortBackendsForGroup(all.filter((b) => backendGroup(b) === "local"), "local");
   const cloudList = sortBackendsForGroup(all.filter((b) => backendGroup(b) === "cloud"), "cloud");
   const localCards = localList.map((b) => renderBackendCard(b, secretSet)).join("");
-  const cloudCards = cloudList.map((b) => renderBackendCard(b, secretSet)).join("") + renderGrokKeyCard(secretSet);
+  const hasGrokKeyForm = cloudList.some((b) => b.needsKey && ["XAI_API_KEY", "GROK_API_KEY"].includes(b.secretNames?.[0]));
+  const cloudCards = cloudList.map((b) => renderBackendCard(b, secretSet)).join("") + (hasGrokKeyForm ? "" : renderGrokKeyCard(secretSet));
+  const connectForm = $("connect-backend-form");
+  const expanded = new Set([...document.querySelectorAll("details[data-connection-details][open]")]
+    .map((details) => details.dataset.connectionDetails));
   $("main").innerHTML = `
-    <div class="page-title">
+    <div class="page-title connections-title">
       <div>
-        <h1>Backends</h1>
-        <p>Ready vs missing keys. Local engines stay on this computer; cloud keys stay in <span class="mono">.orchestrator/secrets.env</span>. Nicknames and logos appear in chat. Logos stay in <span class="mono">.orchestrator/logos</span> (not git). Secrets are never shown in full. Adding a key here or in <span class="mono">.env</span> takes effect after Reload env.</p>
+        <h1>Model connections</h1>
+        <p>Add a model to chat or manage the connections you already use.</p>
       </div>
-      <button type="button" id="reload-env" class="btn secondary">Reload env</button>
+      <a href="#local-models" class="btn secondary">Manage local models</a>
     </div>
-    <div id="backends-status"></div>
-    <section class="backend-section">
-      <h2 class="backend-section-title">Local</h2>
-      <p class="muted backend-section-lede">late-infer · vLLM · Ollama · llama.cpp — loopback only. Start / stop weights on Local models.</p>
-      <div class="cards">${localCards || `<p class="muted">No local backends in config yet.</p>`}</div>
+    <div id="backends-status" role="status"></div>
+    <section class="card backend-section connect-model-card" aria-labelledby="connect-model-title">
+      <h2 id="connect-model-title">Connect a model</h2>
+      <p class="muted">Enter the details of a running OpenAI-compatible server on this computer or another machine.</p>
+      <form id="connect-backend-form">
+        <div class="connection-fields">
+          <label class="field">Connection name
+            <input name="connectionName" type="text" required pattern="[A-Za-z](?:[A-Za-z0-9_]|-)*" title="Start with a letter. Use letters, numbers, hyphens, or underscores." placeholder="b-line" autocomplete="off" spellcheck="false" />
+            <small>This name appears in the chat model picker.</small>
+          </label>
+          <label class="field">Model ID
+            <input name="model" type="text" required autocomplete="off" spellcheck="false" />
+            <small>Use the exact model ID listed by your server.</small>
+          </label>
+          <div class="connection-url-field">
+            <label class="field">Server URL
+              <input name="baseUrl" type="url" required value="http://127.0.0.1:8000/v1" autocomplete="off" spellcheck="false" />
+            </label>
+            <div class="connection-presets" role="group" aria-label="Default local server addresses">
+              <span class="muted">Local defaults</span>
+              <button type="button" class="btn secondary" data-model-url="http://127.0.0.1:8000/v1">B-Line / vLLM</button>
+              <button type="button" class="btn secondary" data-model-url="http://127.0.0.1:11434/v1">Ollama</button>
+              <button type="button" class="btn secondary" data-model-url="http://127.0.0.1:8080/v1">llama.cpp</button>
+            </div>
+          </div>
+          <label class="field">API key (optional)
+            <input name="apiKey" type="password" autocomplete="new-password" />
+            <small>Enter a key if the server requires one. The key is stored locally.</small>
+          </label>
+        </div>
+        <div class="actions"><button type="submit">Save connection</button></div>
+        <div id="connect-backend-status" role="status"></div>
+      </form>
     </section>
     <section class="backend-section">
-      <h2 class="backend-section-title">Cloud</h2>
-      <p class="muted backend-section-lede">Cursor · OpenAI · Anthropic · Gemini · OpenRouter · Grok</p>
-      <div class="cards">${cloudCards}</div>
+      <h2 class="backend-section-title">On this computer</h2>
+      <div class="cards connection-cards">${localCards || `<p class="muted">No local models connected yet.</p>`}</div>
     </section>
-    <div class="card" style="margin-top:0.85rem">
+    <section class="backend-section">
+      <h2 class="backend-section-title">Remote connections</h2>
+      <div class="cards connection-cards">${cloudCards}</div>
+    </section>
+    <details class="card connection-details" data-connection-details="advanced:mcp">
+      <summary>Advanced settings and MCP access</summary>
+      <div class="connection-settings">
+      <button type="button" id="reload-env" class="btn secondary">Reload environment variables</button>
       <h2>MCP HTTP (any client)</h2>
       <p class="muted">Streamable HTTP on this GUI process. Path is <span class="mono">/mcp</span> (also <span class="mono">/MCP</span>). Late does not send the GUI token and does not need this server. Optional dedicated process: <span class="mono">npm run mcp:http</span> (<span class="mono">AGENT_ORCHESTRATOR_MCP_PORT</span>).</p>
       <label class="field">Late Settings URL (this process)
@@ -2657,8 +2709,13 @@ async function renderBackends() {
         </label>
         <div class="actions"><button type="submit">Save</button>${secretSet.get("LDAP_BIND_PASSWORD") ? ` <button type="button" class="btn secondary" data-clear-secret="LDAP_BIND_PASSWORD">Clear</button>` : ""}</div>
       </form>
-    </div>
+      </div>
+    </details>
   `;
+  if (connectForm) $("connect-backend-form").replaceWith(connectForm);
+  for (const details of document.querySelectorAll("details[data-connection-details]")) {
+    details.open = expanded.has(details.dataset.connectionDetails);
+  }
 }
 
 function runStatus(status) {
@@ -3021,7 +3078,7 @@ function renderConfig(state = {}) {
     <div class="page-title">
       <div>
         <h1>Config</h1>
-        <p>Edit <span class="mono">agents.config.yaml</span>. Validated before save. Do not paste live API keys here; use the Backends page or env vars (<span class="mono">GEMINI_API_KEY</span> / <span class="mono">GOOGLE_API_KEY</span>).</p>
+        <p>Edit <span class="mono">agents.config.yaml</span>. The GUI validates changes before saving. Add API keys under Model connections or through environment variables.</p>
       </div>
     </div>
     ${state.message ? flash(state.message, state.kind ?? "ok") : ""}
@@ -3104,8 +3161,8 @@ async function loadThread(id) {
   });
 }
 
-async function openNewChat() {
-  const created = await api("/api/chats", { method: "POST", body: JSON.stringify({ pin: "auto" }) });
+async function openNewChat(pin = "auto") {
+  const created = await api("/api/chats", { method: "POST", body: JSON.stringify({ pin }) });
   currentThread = created;
   upsertThread(created);
   location.hash = `#chat/${created.id}`;
@@ -3475,6 +3532,36 @@ $("main").addEventListener("submit", async (event) => {
         ? `Saved ${saved}. Restart the GUI on your computer so Late can use ${result.mcpUrl}.`
         : `Listen host ${saved}.`;
       $("mcp-listen-status").innerHTML = flash(msg, "ok");
+    } else if (form.id === "connect-backend-form") {
+      const button = form.querySelector('button[type="submit"]');
+      if (button.disabled) return;
+      button.disabled = true;
+      $("connect-backend-status").textContent = "Saving connection…";
+      const id = String(data.get("connectionName") ?? "").trim();
+      try {
+        const result = await api("/api/backends", {
+          method: "POST",
+          body: JSON.stringify({
+            id,
+            type: "openai",
+            baseUrl: String(data.get("baseUrl") ?? "").trim(),
+            model: String(data.get("model") ?? "").trim(),
+            apiKey: String(data.get("apiKey") ?? "").trim() || undefined,
+            createOnly: true,
+            specialist: { id },
+          }),
+        });
+        catalog = result.catalog ?? catalog;
+        form.reset();
+        if (pageId() === "backends") {
+          await renderBackends();
+          if (pageId() === "backends") {
+            $("connect-backend-status").innerHTML = `<div class="connection-saved">${flash(`Saved ${result.id}`, "ok")}${chatWithModelButton(result.id)}</div>`;
+          }
+        }
+      } finally {
+        button.disabled = false;
+      }
     } else if (form.classList.contains("backend-model-form")) {
       const backendId = form.getAttribute("data-backend");
       const model = String(data.get("model") ?? "").trim();
@@ -3544,13 +3631,34 @@ $("main").addEventListener("submit", async (event) => {
       renderConfig({ yaml: data.get("yaml"), message: error.message, kind: "bad" });
       return;
     }
-    if (statusId && $(statusId)) $(statusId).innerHTML = flash(error.message, "bad");
+    const feedback = form.id === "connect-backend-form" ? "connect-backend-status" : statusId;
+    if (feedback && $(feedback)) $(feedback).innerHTML = flash(error.message, "bad");
   }
 });
 
 $("main").addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  const modelPreset = target.closest("button[data-model-url]");
+  if (modelPreset) {
+    const urlInput = modelPreset.form?.elements.namedItem("baseUrl");
+    if (urlInput instanceof HTMLInputElement) urlInput.value = modelPreset.dataset.modelUrl;
+    return;
+  }
+  const chatWithModel = target.closest("button[data-chat-with-model]");
+  if (chatWithModel) {
+    if (chatWithModel.disabled) return;
+    chatWithModel.disabled = true;
+    try {
+      await openNewChat(chatWithModel.dataset.chatWithModel);
+    } catch (error) {
+      const status = chatWithModel.closest("form") ? $("connect-backend-status") : $("backends-status");
+      status?.insertAdjacentHTML("beforeend", flash(error.message, "bad"));
+    } finally {
+      chatWithModel.disabled = false;
+    }
+    return;
+  }
   const copyMcp = target.closest?.("[data-copy-mcp]");
   if (copyMcp) {
     const url = mcpUrlForLate();

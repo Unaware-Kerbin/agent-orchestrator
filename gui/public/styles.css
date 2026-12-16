@@ -315,7 +315,7 @@ th, td { text-align: left; padding: 0.45rem 0.4rem; border-bottom: 1px solid var
 th { color: var(--muted); font-weight: 500; }
 
 label.field { display: grid; gap: 0.28rem; margin-bottom: 0.7rem; color: var(--muted); font-size: 0.85rem; }
-input[type="text"], input[type="password"], select, textarea {
+input[type="text"], input[type="password"], input[type="url"], select, textarea {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
@@ -1027,7 +1027,51 @@ input[type="file"] {
 
 .backend-section { margin: 0 0 1.1rem; }
 .backend-section-title { margin: 0 0 0.2rem; font-size: 1.15rem; font-weight: 600; }
-.backend-section-lede { margin: 0 0 0.65rem; }
+.connections-title { align-items: center; flex-wrap: wrap; }
+.connections-title .btn { white-space: nowrap; }
+.connect-model-card { padding: clamp(0.95rem, 3vw, 1.5rem); }
+.connect-model-card h2 { font-size: 1.25rem; }
+.connect-model-card > p { margin: 0 0 1rem; }
+.connection-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1.25rem;
+  align-items: start;
+}
+.connection-fields .field { margin: 0; color: var(--text); }
+.connection-fields .field small { color: var(--muted); font-size: 0.8rem; }
+.connection-presets, .connection-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.connection-presets { margin-top: 0.4rem; font-size: 0.82rem; }
+.connection-presets .btn { padding: 0.25rem 0.5rem; }
+.connection-saved { gap: 0.65rem; }
+.connection-saved .flash { margin: 0; }
+#connect-backend-status:not(:empty) { margin-top: 0.75rem; }
+.connection-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  margin-top: 0.55rem;
+}
+.connection-card { min-width: 0; overflow-wrap: anywhere; }
+.connection-card .connection-model { margin: 0.65rem 0 0; }
+.connection-endpoint, .connection-reason { margin: 0.3rem 0 0; font-size: 0.85rem; }
+.connection-details > summary { cursor: pointer; color: var(--accent-2); font-weight: 600; }
+.connection-card .connection-details { border-top: 1px solid var(--line); margin-top: 0.8rem; padding-top: 0.6rem; }
+.connection-settings { padding-top: 0.8rem; }
+.connection-settings form + form, .connection-settings .backend-logo { margin-top: 0.85rem; }
+.connect-model-card :focus-visible, .connection-card :focus-visible, .connection-details :focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.connect-model-card button:disabled, .connection-card button:disabled { cursor: wait; opacity: 0.65; }
+.empty-chat a { color: var(--accent-2); text-decoration: underline; text-underline-offset: 0.2em; }
+@media (max-width: 640px) {
+  .connection-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .local-engine-card { margin-bottom: 0.85rem; }
 .local-engine-card h3 { margin: 0.75rem 0 0.35rem; font-size: 0.95rem; }
 .local-engine-list { display: grid; gap: 0.55rem; }

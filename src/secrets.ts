@@ -104,10 +104,10 @@ export function upsertSecrets(updates: Record<string, string>): string[] {
     const trimmed = value.trim();
     if (!trimmed) continue;
     stored[name] = trimmed;
-    process.env[name] = trimmed;
     changed.push(name);
   }
   persistSecrets(stored);
+  for (const name of changed) process.env[name] = stored[name];
   return changed;
 }
 

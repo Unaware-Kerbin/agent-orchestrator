@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
-import { stringify as stringifyYaml } from "yaml";
+import { parseDocument, stringify as stringifyYaml } from "yaml";
 import { canonicalizeDirectory, isPathInside } from "../allowlist.js";
 import { parseConfigYaml, packageRoot, patchBackendModelYaml, patchBackendNicknameYaml, patchMcpListenHostYaml, readConfigYaml, validateConfigYaml, writeConfigYaml } from "../config.js";
 import { isGeminiOpenAiConfig, normalizeGeminiConfigModel } from "../providers/gemini.js";
@@ -1019,6 +1019,21 @@ export function startGuiServer(options: {
               : "https://api.openai.com/v1";
       let baseUrl =
         typeof body.baseUrl === "string" && body.baseUrl.trim() ? body.baseUrl.trim() : defaultBase;
+      const createOnly = body.createOnly === true;
+      const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+      if (type === "openai" && createOnly) {
+        const endpoint = URL.parse(baseUrl);
+        if (typeof body.baseUrl !== "string" || !body.baseUrl.trim() || !endpoint || !["http:", "https:"].includes(endpoint.protocol) ||
+            endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+          send(res, 400, { error: "Enter an HTTP or HTTPS API base URL without credentials, a query, or a fragment." });
+          return;
+        }
+        if (apiKey && !/^[A-Za-z0-9._~+\/-]+=*$/.test(apiKey)) {
+          send(res, 400, { error: "Paste the API key by itself, without the Bearer prefix." });
+          return;
+        }
+        baseUrl = endpoint.href.replace(/\/+$/, "");
+      }
       if (type === "lateinfer" || type === "vllm" || type === "ollama" || type === "llamacpp") {
         const label =
           type === "lateinfer" ? "Late infer" : type === "vllm" ? "vLLM" : type === "ollama" ? "Ollama" : "llama.cpp";
@@ -1029,12 +1044,7 @@ export function startGuiServer(options: {
           return;
         }
       }
-      const apiKeyEnv =
-        typeof body.apiKeyEnv === "string" && body.apiKeyEnv.trim()
-          ? body.apiKeyEnv.trim()
-          : type === "vllm"
-            ? undefined
-            : undefined;
+      let apiKeyEnv = typeof body.apiKeyEnv === "string" ? body.apiKeyEnv.trim() : undefined;
       if (apiKeyEnv && !isEnvVarName(apiKeyEnv)) {
         send(res, 400, { error: "apiKeyEnv must be an environment variable name, not a secret value" });
         return;
@@ -1045,6 +1055,20 @@ export function startGuiServer(options: {
         send(res, 400, { error: "Config root must be a mapping" });
         return;
       }
+      const backends = isRecord(currentParsed.backends) ? currentParsed.backends : {};
+      const specialists = isRecord(currentParsed.specialists) ? currentParsed.specialists : {};
+      if (createOnly && Object.hasOwn(backends, id)) {
+        send(res, 409, { error: `Backend "${id}" already exists.` });
+        return;
+      }
+      if (type === "openai" && apiKey && !apiKeyEnv) {
+        const reserved = new Set(secretNamesForConfig(orchestrator));
+        const prefix = `BACKEND_${id.toUpperCase().replaceAll("-", "_")}`;
+        apiKeyEnv = `${prefix}_API_KEY`;
+        for (let suffix = 2; reserved.has(apiKeyEnv) || secretStatus([apiKeyEnv])[0]?.set; suffix++) {
+          apiKeyEnv = `${prefix}_${suffix}_API_KEY`;
+        }
+      }
       if (isGeminiOpenAiConfig(id, { type, baseUrl, apiKeyEnv, model })) {
         try {
           model = normalizeGeminiConfigModel(model);
@@ -1053,7 +1077,6 @@ export function startGuiServer(options: {
           return;
         }
       }
-      const backends = isRecord(currentParsed.backends) ? { ...currentParsed.backends } : {};
       const record: Record<string, unknown> = {
         type,
         baseUrl,
@@ -1071,16 +1094,19 @@ export function startGuiServer(options: {
             : parseNickname(body.nickname);
         if (nickname) record.nickname = nickname;
       }
-      backends[id] = record;
-      currentParsed.backends = backends;
+      const document = parseDocument(currentYaml);
+      document.setIn(["backends", id], record);
       if (isRecord(body.specialist) && typeof body.specialist.id === "string") {
         const specId = body.specialist.id.trim();
         if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(specId)) {
           send(res, 400, { error: "Specialist id must match [a-zA-Z][a-zA-Z0-9_-]*" });
           return;
         }
-        const specialists = isRecord(currentParsed.specialists) ? { ...currentParsed.specialists } : {};
-        specialists[specId] = {
+        if (createOnly && Object.hasOwn(specialists, specId)) {
+          send(res, 409, { error: `Specialist "${specId}" already exists.` });
+          return;
+        }
+        document.setIn(["specialists", specId], {
           description:
             typeof body.specialist.description === "string" && body.specialist.description.trim()
               ? body.specialist.description.trim()
@@ -1089,11 +1115,10 @@ export function startGuiServer(options: {
           fallback:
             typeof body.specialist.fallback === "string" && body.specialist.fallback.trim()
               ? body.specialist.fallback.trim()
-              : "cursor-local",
-        };
-        currentParsed.specialists = specialists;
+              : createOnly ? undefined : "cursor-local",
+        });
       }
-      const yaml = stringifyYaml(currentParsed, { indent: 2, lineWidth: 0 });
+      const yaml = document.toString({ lineWidth: 0 });
       if (type === "lateinfer" || type === "ollama" || type === "llamacpp") {
         assertLocalBackendPatch(yaml, { backendId: id, type, baseUrl, model });
       }
@@ -1107,20 +1132,20 @@ export function startGuiServer(options: {
           type === "lateinfer" ? "Late infer" : type === "ollama" ? "Ollama" : "llama.cpp";
         normalizeLoopbackOpenAiUrl(written.baseUrl ?? "", label);
       }
-      orchestrator.reloadConfig(parsed);
-      const keyName =
-        typeof body.apiKeyEnv === "string" && isEnvVarName(body.apiKeyEnv.trim())
-          ? body.apiKeyEnv.trim()
-          : type === "vllm"
-            ? "VLLM_API_KEY"
-            : undefined;
-      if (typeof body.apiKey === "string" && body.apiKey.trim() && keyName) {
-        upsertSecrets({ [keyName]: body.apiKey });
+      const keyName = apiKeyEnv || (type === "vllm" ? "VLLM_API_KEY" : undefined);
+      if (apiKey && keyName) {
+        try {
+          upsertSecrets({ [keyName]: apiKey });
+        } catch (error) {
+          writeConfigYaml(currentYaml, orchestrator.configPath);
+          throw error;
+        }
       }
+      orchestrator.reloadConfig(parsed);
       send(res, 200, {
         ok: true,
         id,
-        yaml,
+        yaml: stringifyYaml(redactConfigValue(document.toJS()), { indent: 2, lineWidth: 0 }),
         catalog: await orchestrator.catalog(),
       });
       return;
