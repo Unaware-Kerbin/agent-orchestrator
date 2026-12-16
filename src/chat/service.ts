@@ -455,6 +455,7 @@ export class ChatService {
       const history = this.historyFor(threadId, placeholder.id);
       const onDelta = this.deltaHandler(threadId, placeholder.id);
       const timeoutMs = speakerTimeoutMs(speaker.backendId);
+      const mcpQuestion = holdWrites || isLateDeviceWrap(input.message) ? undefined : extractRoutableMessage(input.message);
       const work =
         decision.followUpRunId && !holdWrites
           ? this.orchestrator.followUp({
@@ -463,6 +464,7 @@ export class ChatService {
               wait: true,
               timeoutMs,
               onDelta,
+              mcpQuestion,
             })
           : this.orchestrator.dispatch({
               specialist: speaker.specialist,
@@ -479,6 +481,7 @@ export class ChatService {
               timeoutMs,
               mode: this.dispatchMode(decision, speaker, holdWrites, false),
               onDelta,
+              mcpQuestion,
             });
       const run = await this.dispatchTimed(threadId, work, timeoutMs, speaker.label, placeholder.id);
       if (!run) {
@@ -770,6 +773,8 @@ export class ChatService {
       thinkingPhase: undefined,
       thinkingStartedAt: undefined,
       suggestedAction: suggestedForRunError(run.error, decision),
+      mcpLookups: run.mcpLookups,
+      mcpSourceStatus: run.mcpSourceStatus,
       completionTokensEst,
       tokensPerSec,
       latencyMs: error ? undefined : latencyMs,
@@ -1145,6 +1150,7 @@ export class ChatService {
     for (const msg of thread.messages) {
       if (msg.id === excludeMessageId) continue;
       if (!msg.content.trim() || msg.status === "streaming" || msg.status === "thinking") continue;
+      if (msg.mcpLookups?.some((lookup) => lookup.status === "used")) continue;
       if (msg.role === "user") turns.push({ role: "user", content: msg.content });
       else turns.push({ role: "assistant", content: `[${msg.label}]\n${msg.content}` });
     }

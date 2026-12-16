@@ -177,6 +177,14 @@ Use this for B-Line, native vLLM, Ollama, llama.cpp, or another server that acce
 
 Saving a connection registers the server for chat. Use **Local models** to manage the lifecycle of engines that the orchestrator runs. For a server that serves several models, add one connection per model ID and reuse the server URL.
 
+### Give local models MCP lookups
+
+1. Open **Model connections → MCP sources**. Enter a source name, the server’s **Streamable HTTP** MCP URL, and its bearer key if required. Remote endpoints use HTTPS. A loopback or private IP can use HTTP.
+2. Click **Find lookup tools** and select the tools that the server advertises as read-only. Under **Model access**, choose **Allow only checked models**, **Block checked models**, or **Allow all local models**, then click **Save source**. New sources start with an empty allow list, which grants access to no models. Use a trusted MCP server and a credential with read-only access.
+3. Start a chat with a local model using **Choose a model**. The orchestrator can ask the model to select a lookup in plain text, so native function calling is optional. Lookups appear under the reply. The server key stays in `.orchestrator/secrets.env`.
+
+This works with B-Line, Ollama, llama.cpp, vLLM, late-infer, and compatible model endpoints on loopback or a private IP. Lookups run in single-model local chats. Debate, cloud chat, and write-approval turns use their existing routing. Open **Manage source** and clear its selected tools to pause it.
+
 ## On your computer (short how-tos)
 
 | Do this | How | Picture |
@@ -206,6 +214,7 @@ Grant a folder that already exists on this computer, then **Approve**. This capt
 | Page | What it does |
 | --- | --- |
 | Model connections | Add a running server, start a chat with a saved model, and manage keys, nicknames, and logos. **Advanced settings and MCP access** contains **Listen host**, **Copy MCP URL**, and **Reload environment variables**. |
+| MCP sources | Connect an external MCP endpoint and choose lookup tools for local chats. |
 | Chat | Opt-in **Show tokens/sec (research)** on the composer (default off; estimate only) |
 | Local models | Detect GPU VRAM, recommend weights that fit, download, start/stop/remove local servers. **Hugging Face token** (gated Gemma/Llama/Mistral): paste a Hub read token; status is configured/not; value is never returned |
 | Allowlist | Directories Cursor may write to |

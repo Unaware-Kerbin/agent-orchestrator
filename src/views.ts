@@ -14,6 +14,8 @@ export function toRunView(run: OrchestratedRun, includeHistory = false) {
     durationMs: run.durationMs,
     error: run.error,
     text: run.text,
+    ...(run.mcpLookups ? { mcpLookups: run.mcpLookups } : {}),
+    ...(run.mcpSourceStatus ? { mcpSourceStatus: run.mcpSourceStatus } : {}),
     createdAt: new Date(run.createdAt).toISOString(),
     updatedAt: new Date(run.updatedAt).toISOString(),
     ...(includeHistory ? { history: run.history } : {}),

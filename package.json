@@ -28,6 +28,7 @@
   "license": "MIT",
   "dependencies": {
     "@cursor/sdk": "^1.4.2",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "yaml": "^2.9.0",
     "zod": "^4.6.7"

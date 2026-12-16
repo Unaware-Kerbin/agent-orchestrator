@@ -1605,7 +1605,7 @@ function pageId() {
 }
 
 function settingsPages() {
-  return ["overview", "specialists", "runs", "dispatch", "allowlist", "updates", "config"];
+  return ["overview", "specialists", "runs", "dispatch", "allowlist", "updates", "config", "mcp-sources"];
 }
 
 function setActiveNav() {
@@ -1709,7 +1709,7 @@ function isLegacyLocalEngineBackend(b) {
 function pinOptions(selected) {
   const extras = (catalog.backends ?? [])
     .filter((b) => !["cursor-local", "cursor-cloud", "gemini"].includes(b.id))
-    .filter((b) => !isLegacyLocalEngineBackend(b))
+    .filter((b) => !isLegacyLocalEngineBackend(b) || b.ready || b.id === selected)
     .map((b) => `<option value="${escapeHtml(b.id)}" ${selected === b.id ? "selected" : ""}>${escapeHtml(b.nickname ? `${b.nickname} (${b.id})` : b.id)}</option>`)
     .join("");
   const backendPin = selected && !["auto", "debate", "single"].includes(selected) ? selected : "";
@@ -1848,6 +1848,8 @@ function renderMessages() {
         !thinking || body
           ? `<div class="bubble ${m.status === "error" ? "error" : ""} ${m.status === "streaming" ? "streaming" : ""}">${escapeHtml(body || (thinking ? "" : "…"))}</div>`
           : "";
+      const lookups = (m.mcpLookups ?? []).map((lookup) => `${lookup.source}/${lookup.tool}${lookup.status === "failed" ? " (failed)" : ""}`);
+      const sourceStatus = { unavailable: "Some MCP lookups were unavailable.", "selection-failed": "The model could not select an MCP lookup." }[m.mcpSourceStatus];
       return `<article class="msg ${role}" data-id="${escapeHtml(m.id)}">
         <div class="msg-meta">
           ${avatarMarkup(m.speaker)}
@@ -1857,6 +1859,8 @@ function renderMessages() {
         </div>
         ${chip}
         ${bubble}
+        ${lookups.length ? `<p class="lookup-note muted">MCP lookups: ${escapeHtml(lookups.join(", "))}</p>` : ""}
+        ${sourceStatus ? `<p class="lookup-note muted">${sourceStatus}</p>` : ""}
         ${m.suggestedAction ? suggestedButton(m.suggestedAction) : ""}
       </article>`;
     })
@@ -1949,6 +1953,7 @@ function ensureChatLayout() {
               <a href="#overview" data-page="overview">Overview</a>
               <a href="#backends" data-page="backends">Model connections</a>
               <a href="#local-models" data-page="local-models">Local models</a>
+              <a href="#mcp-sources" data-page="mcp-sources">MCP sources</a>
               <a href="#allowlist" data-page="allowlist">Allowlist</a>
               <a href="#updates" data-page="updates">Updates</a>
               <a href="#specialists" data-page="specialists">Specialists</a>
@@ -2271,7 +2276,7 @@ function renderBackendCard(b, secretSet) {
     </div>
     <p class="connection-model">${escapeHtml(b.model || b.type)}${b.runtime ? ` · ${escapeHtml(b.runtime)}` : ""}</p>
     ${b.baseUrl ? `<p class="connection-endpoint mono muted">${escapeHtml(b.baseUrl)}</p>` : ""}
-    ${b.ready && b.type === "openai" && !isLegacyLocalEngineBackend(b) ? `<div class="actions">${chatWithModelButton(b.id)}</div>` : ""}
+    ${b.ready && (b.type === "openai" || isLocalBackendType(b.type)) ? `<div class="actions">${chatWithModelButton(b.id)}</div>` : ""}
     ${!b.ready && b.reason ? `<p class="connection-reason muted">${escapeHtml(b.reason)}</p>` : ""}
     <details class="connection-details" data-connection-details="${escapeHtml(b.id)}">
       <summary>${b.needsKey && !keySet ? "Set API key and manage" : "Manage connection"}</summary>
@@ -2631,7 +2636,10 @@ async function renderBackends() {
         <h1>Model connections</h1>
         <p>Add a model to chat or manage the connections you already use.</p>
       </div>
-      <a href="#local-models" class="btn secondary">Manage local models</a>
+      <div class="actions">
+        <a href="#mcp-sources" class="btn secondary">MCP sources</a>
+        <a href="#local-models" class="btn secondary">Manage local models</a>
+      </div>
     </div>
     <div id="backends-status" role="status"></div>
     <section class="card backend-section connect-model-card" aria-labelledby="connect-model-title">
@@ -2716,6 +2724,110 @@ async function renderBackends() {
   for (const details of document.querySelectorAll("details[data-connection-details]")) {
     details.open = expanded.has(details.dataset.connectionDetails);
   }
+}
+
+function mcpSourceToolFields(tools, selected, field = "tool") {
+  if (!tools.length) return '<p class="muted">The server did not advertise any read-only lookup tools.</p>';
+  return tools.map(({ name, description }) => `
+    <label class="mcp-source-tool">
+      <input type="checkbox" name="${field}" value="${escapeHtml(name)}" ${selected.has(name) ? "checked" : ""} />
+      <span><strong>${escapeHtml(name)}</strong>${description ? `<small class="muted">${escapeHtml(description)}</small>` : ""}</span>
+    </label>
+  `).join("");
+}
+
+function mcpModelAccessSummary(source) {
+  const names = source.backends?.join(", ");
+  if (source.modelAccess === "allow") return names ? `Allowed: ${names}` : "No models allowed";
+  if (source.modelAccess === "block" && names) return `Blocked: ${names}`;
+  return "All local models";
+}
+
+async function renderMcpSources(editId, notice) {
+  const { sources, backends } = await api("/api/mcp-sources");
+  if (pageId() !== "mcp-sources") return;
+  const editing = sources.find((source) => source.id === editId);
+  const modelAccess = editing?.modelAccess ?? "allow";
+  const models = [
+    ...backends.map(({ id, nickname }) => ({ name: id, description: nickname })),
+    ...(editing?.backends ?? []).filter((id) => !backends.some((backend) => backend.id === id))
+      .map((name) => ({ name, description: "This local model is no longer configured." })),
+  ];
+  $("main").classList.remove("chat-main");
+  $("main").innerHTML = `
+    <div class="page-title connections-title">
+      <div><h1>MCP sources</h1><p>Give local models lookup tools for single-model chats.</p></div>
+      <a class="btn secondary" href="#backends">Model connections</a>
+    </div>
+    <section class="card connect-model-card backend-section" aria-labelledby="mcp-source-title">
+      <h2 id="mcp-source-title">${editing ? `Edit ${escapeHtml(editing.id)}` : "Connect an MCP server"}</h2>
+      <p class="muted">Use a Streamable HTTP endpoint you trust. Select the read-only tools that models can call.</p>
+      <form id="mcp-source-form" data-revision="${escapeHtml(editing?.revision ?? "")}">
+        <div class="connection-fields">
+          <label class="field">Source name
+            <input name="sourceName" type="text" required pattern="[a-z](?:[a-z0-9]|-){0,47}" placeholder="team-docs" spellcheck="false" ${editing ? `value="${escapeHtml(editing.id)}" readonly` : ""} />
+          </label>
+          <label class="field">MCP endpoint URL
+            <input name="url" type="url" required placeholder="http://127.0.0.1:3000/mcp" value="${escapeHtml(editing?.url ?? "")}" spellcheck="false" />
+          </label>
+          <label class="field">Bearer key (optional)
+            <input name="token" type="password" autocomplete="new-password" placeholder="${editing?.hasKey ? "Leave blank to keep the key at this URL" : "For servers that require a key"}" />
+          </label>
+        </div>
+        <div class="actions"><button type="button" class="btn secondary" data-discover-mcp>Find lookup tools</button></div>
+        <fieldset class="mcp-tool-picker" id="mcp-source-picker" ${editing ? "" : "hidden"}>
+          <legend>Enabled lookups</legend>
+          <p class="muted">Clear all selections to pause lookups from this source.</p>
+          <div id="mcp-source-tools">${editing ? mcpSourceToolFields(editing.tools.map((name) => ({ name })), new Set(editing.tools)) : ""}</div>
+        </fieldset>
+        <div class="mcp-model-scope">
+          <label class="field">Model access
+            <select name="modelAccess" id="mcp-model-access">
+              <option value="allow" ${modelAccess === "allow" ? "selected" : ""}>Allow only checked models</option>
+              <option value="block" ${modelAccess === "block" ? "selected" : ""}>Block checked models</option>
+              <option value="all" ${modelAccess === "all" ? "selected" : ""}>Allow all local models</option>
+            </select>
+          </label>
+          ${["allow", "block"].map((mode) => `
+            <fieldset class="mcp-tool-picker" data-model-access-mode="${mode}" ${modelAccess === mode ? "" : "hidden disabled"}>
+              <legend>${mode === "allow" ? "Allowed models" : "Blocked models"}</legend>
+              <p class="muted">${mode === "allow" ? "Leave all models unchecked to grant access to none." : "Unchecked models, including new local models, can use this source."}</p>
+              ${models.length ? mcpSourceToolFields(models, new Set(modelAccess === mode ? editing?.backends : []), "backend") : '<p class="muted">No local models are configured yet.</p>'}
+            </fieldset>
+          `).join("")}
+        </div>
+        <div class="actions">
+          <button type="submit" id="save-mcp-source" ${editing ? "" : "disabled"}>Save source</button>
+          ${editing ? '<button type="button" class="btn secondary" data-edit-mcp-source="">Cancel</button>' : ""}
+        </div>
+        <div id="mcp-source-status" role="status">${notice ? flash(notice, "ok") : ""}</div>
+      </form>
+    </section>
+    <section class="backend-section" aria-labelledby="saved-mcp-sources">
+      <h2 class="backend-section-title" id="saved-mcp-sources">Saved MCP sources</h2>
+      <div class="cards connection-cards">${sources.map((source) => `
+        <article class="card connection-card">
+          <div class="row"><h3>${escapeHtml(source.id)}</h3><span class="pill ${source.tools.length ? "ok" : ""}">${source.tools.length ? `${source.tools.length} enabled` : "Paused"}</span></div>
+          <p class="connection-endpoint mono muted">${escapeHtml(source.url)}</p>
+          <p class="connection-reason muted">${escapeHtml(mcpModelAccessSummary(source))}</p>
+          <div class="actions"><button type="button" class="btn secondary" data-edit-mcp-source="${escapeHtml(source.id)}">Manage source</button></div>
+        </article>
+      `).join("") || '<p class="muted">No MCP sources connected.</p>'}</div>
+    </section>
+  `;
+}
+
+function mcpSourceFormData(form) {
+  const data = new FormData(form);
+  return {
+    id: String(data.get("sourceName") ?? "").trim(),
+    url: String(data.get("url") ?? "").trim(),
+    token: String(data.get("token") ?? "").trim() || undefined,
+    tools: data.getAll("tool"),
+    backends: data.getAll("backend"),
+    modelAccess: data.get("modelAccess"),
+    revision: form.dataset.revision ?? "",
+  };
 }
 
 function runStatus(status) {
@@ -3208,6 +3320,7 @@ async function render() {
   else if (page === "overview") renderOverview();
   else if (page === "specialists") renderSpecialists();
   else if (page === "backends") await renderBackends();
+  else if (page === "mcp-sources") await renderMcpSources();
   else if (page === "runs") {
     await loadRuns();
     renderRuns();
@@ -3361,6 +3474,14 @@ document.addEventListener("change", (event) => {
 });
 
 $("main").addEventListener("change", async (event) => {
+  if (event.target?.id === "mcp-model-access") {
+    for (const group of event.target.form.querySelectorAll("[data-model-access-mode]")) {
+      const active = group.dataset.modelAccessMode === event.target.value;
+      group.hidden = !active;
+      group.disabled = !active;
+    }
+    return;
+  }
   if (event.target?.id === "lateinfer-fits-my-gpu") {
     lateInferFitsMyGpu = event.target.checked === true;
     try {
@@ -3532,6 +3653,19 @@ $("main").addEventListener("submit", async (event) => {
         ? `Saved ${saved}. Restart the GUI on your computer so Late can use ${result.mcpUrl}.`
         : `Listen host ${saved}.`;
       $("mcp-listen-status").innerHTML = flash(msg, "ok");
+    } else if (form.id === "mcp-source-form") {
+      const save = $("save-mcp-source");
+      if (save.disabled) return;
+      save.disabled = true;
+      $("mcp-source-status").textContent = "Saving source…";
+      try {
+        const { id } = await api("/api/mcp-sources", { method: "POST", body: JSON.stringify(mcpSourceFormData(form)) });
+        await renderMcpSources(undefined, `Saved ${id}`);
+      } catch (error) {
+        if (form.isConnected) $("mcp-source-status").innerHTML = flash(error.message, "bad");
+      } finally {
+        save.disabled = false;
+      }
     } else if (form.id === "connect-backend-form") {
       const button = form.querySelector('button[type="submit"]');
       if (button.disabled) return;
@@ -3639,6 +3773,40 @@ $("main").addEventListener("submit", async (event) => {
 $("main").addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  const editSource = target.closest("button[data-edit-mcp-source]");
+  if (editSource) {
+    try {
+      await renderMcpSources(editSource.dataset.editMcpSource);
+      $("mcp-source-title")?.scrollIntoView({ block: "start" });
+    } catch (error) {
+      if ($("mcp-source-status")) $("mcp-source-status").innerHTML = flash(error.message, "bad");
+    }
+    return;
+  }
+  const discover = target.closest("button[data-discover-mcp]");
+  if (discover) {
+    const form = discover.form;
+    if (!form?.reportValidity() || discover.disabled) return;
+    const draft = mcpSourceFormData(form);
+    const save = $("save-mcp-source");
+    discover.disabled = true;
+    save.disabled = true;
+    $("mcp-source-status").textContent = "Looking for tools…";
+    try {
+      const { tools } = await api("/api/mcp-sources/discover", { method: "POST", body: JSON.stringify(draft) });
+      if (form.isConnected && mcpSourceFormData(form).url === draft.url && mcpSourceFormData(form).id === draft.id) {
+        $("mcp-source-picker").hidden = false;
+        $("mcp-source-tools").innerHTML = mcpSourceToolFields(tools, new Set(draft.tools));
+        $("mcp-source-status").textContent = tools.length ? "Select the lookups to enable." : "";
+        save.disabled = false;
+      }
+    } catch (error) {
+      if (form.isConnected) $("mcp-source-status").innerHTML = flash(error.message, "bad");
+    } finally {
+      discover.disabled = false;
+    }
+    return;
+  }
   const modelPreset = target.closest("button[data-model-url]");
   if (modelPreset) {
     const urlInput = modelPreset.form?.elements.namedItem("baseUrl");
@@ -4478,6 +4646,13 @@ $("main").addEventListener("click", async (event) => {
 $("main").addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
+  if (target.form?.id === "mcp-source-form" && ["url", "sourceName"].includes(target.name)) {
+    $("mcp-source-picker").hidden = true;
+    $("mcp-source-tools").replaceChildren();
+    $("mcp-source-status").textContent = "";
+    $("save-mcp-source").disabled = true;
+    return;
+  }
   if (target.id === "lateinfer-hub") {
     lateInferHubId = target.value;
     const list = $("lateinfer-hub-list");

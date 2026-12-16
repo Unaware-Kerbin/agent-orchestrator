@@ -73,6 +73,11 @@ function isUlaV6(host: string): boolean {
   return (first & 0xff00) === 0xfd00;
 }
 
+export function isLocalNetworkHost(host: string): boolean {
+  const normalized = stripHost(host);
+  return isLoopbackName(normalized) || isRfc1918(normalized) || isUlaV6(normalized);
+}
+
 function isLinkLocalV6(host: string): boolean {
   const parts = expandIpv6(host);
   if (!parts) return false;

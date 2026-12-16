@@ -1069,6 +1069,13 @@ input[type="file"] {
 }
 .connect-model-card button:disabled, .connection-card button:disabled { cursor: wait; opacity: 0.65; }
 .empty-chat a { color: var(--accent-2); text-decoration: underline; text-underline-offset: 0.2em; }
+.mcp-tool-picker { min-width: 0; border: 1px solid var(--line); margin: 1rem 0 0; padding: 0.65rem 0.8rem; }
+.mcp-tool-picker > p { margin: 0 0 0.55rem; }
+.mcp-source-tool { display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.35rem 0; overflow-wrap: anywhere; }
+.mcp-source-tool small { display: block; }
+.mcp-model-scope { margin-top: 0.75rem; }
+#mcp-source-status:not(:empty) { margin-top: 0.75rem; }
+.lookup-note { margin: 0.25rem 0 0; font-size: 0.82rem; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .connection-fields { grid-template-columns: minmax(0, 1fr); }
 }

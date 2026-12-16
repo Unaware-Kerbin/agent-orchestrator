@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import type {
   BackendConfig,
+  McpSourceConfig,
   OrchestratorConfig,
   SpecialistConfig,
   WorkflowConfig,
@@ -14,6 +15,7 @@ import { parseModelId, parseNickname } from "./identity.js";
 import { normalizeLoopbackOpenAiUrl } from "./local-servers/loopback.js";
 import { DEFAULT_LATE_INFER_BASE, DEFAULT_LLAMACPP_BASE, DEFAULT_OLLAMA_BASE } from "./local-servers/loopback.js";
 import { bindMcpListenHost, isAutoListenHost, MCP_AUTO_LISTEN_HOST } from "./mcp/bind.js";
+import { MCP_MODEL_ACCESS_MODES, mcpSourceId, normalizeMcpSourceUrl } from "./mcp/source-config.js";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -211,6 +213,7 @@ export function parseOrchestratorConfig(parsed: unknown): OrchestratorConfig {
   const workspace = isRecord(parsed.workspace) ? parsed.workspace : {};
   const defaults = isRecord(parsed.defaults) ? parsed.defaults : {};
   const listenHost = parseMcpListenHost(parsed.mcp);
+  const mcpSources = parseMcpSources(parsed.mcpSources);
 
   const backends: Record<string, BackendConfig> = {};
   for (const [id, value] of Object.entries(backendsRaw)) {
@@ -241,10 +244,41 @@ export function parseOrchestratorConfig(parsed: unknown): OrchestratorConfig {
       model: typeof defaults.model === "string" ? defaults.model : undefined,
     },
     mcp: listenHost ? { listenHost } : undefined,
+    ...(mcpSources ? { mcpSources } : {}),
     backends,
     specialists,
     workflows,
   };
+}
+
+function parseMcpSources(value: unknown): Record<string, McpSourceConfig> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new Error("mcpSources must be a mapping");
+  return Object.fromEntries(Object.entries(value).map(([id, source]) => {
+    mcpSourceId(id);
+    if (!isRecord(source) || typeof source.url !== "string") throw new Error(`MCP source ${id} needs a URL`);
+    const tokenEnv = source.tokenEnv;
+    if (tokenEnv !== undefined && (typeof tokenEnv !== "string" || !isEnvVarName(tokenEnv))) {
+      throw new Error(`MCP source ${id} tokenEnv must name an environment variable`);
+    }
+    const tools = source.tools ?? [];
+    if (!Array.isArray(tools) || tools.some((name) => typeof name !== "string" || !name.trim())) {
+      throw new Error(`MCP source ${id} tools must be a list of tool names`);
+    }
+    const backends = source.backends;
+    if (backends !== undefined && (!Array.isArray(backends) || backends.some((name) => typeof name !== "string" || !name.trim()))) {
+      throw new Error(`MCP source ${id} backends must be a list of backend IDs`);
+    }
+    const modelAccess = MCP_MODEL_ACCESS_MODES.find((mode) => mode === source.modelAccess);
+    if (source.modelAccess !== undefined && !modelAccess) {
+      throw new Error(`MCP source ${id} modelAccess must be all, allow, or block`);
+    }
+    return [id, {
+      url: normalizeMcpSourceUrl(source.url), tokenEnv, tools: [...new Set(tools as string[])],
+      ...(modelAccess ? { modelAccess } : {}),
+      ...(backends?.length ? { backends: [...new Set(backends as string[])] } : {}),
+    }];
+  }));
 }
 
 export function parseConfigYaml(text: string, interpolateEnv = true): unknown {

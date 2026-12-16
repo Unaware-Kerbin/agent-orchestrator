@@ -123,11 +123,30 @@ export interface McpListenConfig {
   listenHost?: string;
 }
 
+export interface McpSourceConfig {
+  url: string;
+  tokenEnv?: string;
+  tools: string[];
+  modelAccess?: McpModelAccess;
+  backends?: string[];
+}
+
+export type McpModelAccess = "all" | "allow" | "block";
+
+export interface McpLookup {
+  source: string;
+  tool: string;
+  status: "used" | "failed";
+}
+
+export type McpSourceStatus = "unavailable" | "selection-failed";
+
 export interface OrchestratorConfig {
   workspace?: { cwd?: string };
   defaults?: { wait?: boolean; model?: string };
   /** Streamable HTTP / GUI listen. Env AGENT_ORCHESTRATOR_*_HOST overrides. */
   mcp?: McpListenConfig;
+  mcpSources?: Record<string, McpSourceConfig>;
   backends: Record<string, BackendConfig>;
   specialists: Record<string, SpecialistConfig>;
   workflows: Record<string, WorkflowConfig>;
@@ -205,6 +224,8 @@ export interface OrchestratedRun {
   createdAt: number;
   updatedAt: number;
   durationMs?: number;
+  mcpLookups?: McpLookup[];
+  mcpSourceStatus?: McpSourceStatus;
   history: Array<{ role: "user" | "assistant"; content: string }>;
 }
 

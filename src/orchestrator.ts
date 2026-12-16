@@ -3,6 +3,8 @@ import { statSync } from "node:fs";
 import type { WriteAllowlist } from "./allowlist.js";
 import { defaultWorkspaceCwd, loadConfig } from "./config.js";
 import { LocalModelService } from "./local-models/service.js";
+import { isLocalModelBackend, mcpSourceAllowsBackend } from "./mcp/source-config.js";
+import { lookupMcpContext, withMcpContext } from "./mcp/sources.js";
 import { specialistPrompt } from "./prompts.js";
 import { createProviders } from "./providers/index.js";
 import { hasLogo } from "./identity.js";
@@ -37,6 +39,7 @@ export interface DispatchInput {
   onDelta?: (delta: string) => void;
   /** Cap this dispatch. Hung cloud calls should fail fast in a round-table. */
   timeoutMs?: number;
+  mcpQuestion?: string;
 }
 
 export interface FollowUpInput {
@@ -45,6 +48,7 @@ export interface FollowUpInput {
   wait?: boolean;
   onDelta?: (delta: string) => void;
   timeoutMs?: number;
+  mcpQuestion?: string;
 }
 
 export interface WorkflowInput {
@@ -258,12 +262,13 @@ export class Orchestrator {
         : undefined,
     };
 
+    const question = isLocalModelBackend(backend) ? input.mcpQuestion : undefined;
     const wait = input.wait ?? this._config.defaults?.wait ?? true;
     if (!wait) {
-      void this.execute(run.id, provider, request).catch(() => undefined);
+      void this.execute(run.id, provider, request, question).catch(() => undefined);
       return this.store.get(run.id)!;
     }
-    await this.execute(run.id, provider, request);
+    await this.execute(run.id, provider, request, question);
     return this.store.get(run.id)!;
   }
 
@@ -297,12 +302,13 @@ export class Orchestrator {
       cwd: existing.cwd,
     });
     this.emitRun(child.id);
+    const question = isLocalModelBackend(backend) ? input.mcpQuestion : undefined;
     const wait = input.wait ?? true;
     if (!wait) {
-      void this.execute(child.id, provider, request).catch(() => undefined);
+      void this.execute(child.id, provider, request, question).catch(() => undefined);
       return this.store.get(child.id)!;
     }
-    await this.execute(child.id, provider, request);
+    await this.execute(child.id, provider, request, question);
     return this.store.get(child.id)!;
   }
 
@@ -416,10 +422,37 @@ export class Orchestrator {
     runId: string,
     provider: AgentProvider,
     request: ProviderRunRequest,
+    mcpQuestion?: string,
   ): Promise<ProviderRunResult> {
     try {
-      const result = await provider.run(request);
+      let modelRequest = request;
+      const sources = mcpQuestion ? Object.entries(this._config.mcpSources ?? {}).filter(([, source]) =>
+        source.tools.length && mcpSourceAllowsBackend(source, provider.id),
+      ) : [];
+      if (mcpQuestion && sources.length) {
+        const start = Date.now();
+        const timeoutMs = request.timeoutMs ?? 30_000;
+        const sourceSnapshot = Object.fromEntries(sources);
+        const { context, lookups, status } = await lookupMcpContext(
+          sourceSnapshot, provider, mcpQuestion, request.model, Math.min(12_000, Math.floor(timeoutMs / 2)),
+          (sourceId, toolName) => {
+            this.syncFromDisk();
+            const source = this._config.mcpSources?.[sourceId];
+            const previous = sourceSnapshot[sourceId];
+            return !!source && !!previous && source.url === previous.url && source.tokenEnv === previous.tokenEnv &&
+              isLocalModelBackend(this._config.backends[provider.id]) &&
+              source.tools.includes(toolName) && mcpSourceAllowsBackend(source, provider.id);
+          },
+        );
+        if (lookups || status) this.store.update(runId, { mcpLookups: lookups, mcpSourceStatus: status });
+        modelRequest = {
+          ...(context ? withMcpContext(request, context) : request),
+          timeoutMs: Math.max(1, timeoutMs - (Date.now() - start)),
+        };
+      }
+      const result = await provider.run(modelRequest);
       const existing = this.store.get(runId);
+      const usedSource = existing?.mcpLookups?.some((lookup) => lookup.status === "used");
       this.store.update(runId, {
         status: result.status,
         text: result.text,
@@ -430,7 +463,7 @@ export class Orchestrator {
         history: [
           ...(existing?.history ?? []),
           { role: "user", content: request.prompt },
-          ...(result.text ? [{ role: "assistant" as const, content: result.text }] : []),
+          ...(result.text && !usedSource ? [{ role: "assistant" as const, content: result.text }] : []),
         ],
       });
       this.emitRun(runId);

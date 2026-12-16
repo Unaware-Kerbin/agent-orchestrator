@@ -69,6 +69,7 @@ import {
 } from "../mcp/bind.js";
 import { isMcpPath } from "../mcp/paths.js";
 import { applyConfirmedUpdates, checkInstalledReleases, parseUpdateChoice } from "../update-apply.js";
+import { mcpSourcesApi } from "./mcp-sources.js";
 
 const MAX_BODY = 1_000_000;
 const MIME: Record<string, string> = {
@@ -719,6 +720,12 @@ export function startGuiServer(options: {
         summary: result.summary,
         runs: result.runs.map((run) => toRunView(run)),
       });
+      return;
+    }
+
+    const sourceResult = await mcpSourcesApi(orchestrator, path, method, body);
+    if (sourceResult) {
+      send(res, sourceResult.status, sourceResult.body);
       return;
     }
 

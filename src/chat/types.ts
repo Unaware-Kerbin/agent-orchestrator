@@ -1,3 +1,5 @@
+import type { McpLookup, McpSourceStatus } from "../types.js";
+
 export type ChatPin = "auto" | "debate" | "single" | "local" | "cloud" | "gemini" | string;
 
 export type ChatIntent = "control" | "code" | "review" | "reason" | "general";
@@ -29,6 +31,8 @@ export interface ChatMessage {
   chip?: string;
   error?: string;
   suggestedAction?: ChatSuggestedAction;
+  mcpLookups?: McpLookup[];
+  mcpSourceStatus?: McpSourceStatus;
   /** Backend nickname when set — prefer this over the raw model id. */
   nickname?: string;
   hasLogo?: boolean;

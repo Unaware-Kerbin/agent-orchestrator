@@ -27,7 +27,8 @@ export class HttpProvider implements AgentProvider {
   async run(request: ProviderRunRequest): Promise<ProviderRunResult> {
     const started = Date.now();
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 120_000);
+    const timeoutMs = Math.min(this.config.timeoutMs ?? 120_000, request.timeoutMs ?? Infinity);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(this.config.url, {
         method: this.config.method ?? "POST",
